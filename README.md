@@ -1,7 +1,7 @@
 # gostress
 
 [![CI](https://github.com/unnivm/gostress/actions/workflows/ci.yml/badge.svg)](https://github.com/unnivm/gostress/actions/workflows/ci.yml)
-[![Build Health](https://img.shields.io/github/checks-status/unnivm/gostress/main)](https://github.com/unnivm/gostress/actions/workflows/pages/pages-build-deployment)
+[![Build Health](https://img.shields.io/github/checks-status/unnivm/gostress/main)](https://github.com/unnivm/gostress/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/unnivm/gostress/branch/main/graph/badge.svg)](https://codecov.io/gh/unnivm/gostress)
 [![Go Version](https://img.shields.io/badge/go-1.22+-blue)](https://go.dev/dl/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -51,6 +51,16 @@ go run . --serve-web --web-addr :8088 --dashboard-report report.json
 go run . --url http://localhost:3000/ --d 60 --live-web :8088
 ```
 
+```bash
+go run . --url http://localhost:8080/api/health --d 60 \
+  --max-p95 300ms --max-error-rate 1 --min-rps 500
+```
+
+```bash
+go run . --url http://localhost:8080/api/health --d 60 --warmup 5s \
+  --runs 3 --required-passes 2 --max-p95 300ms --max-error-rate 1
+```
+
 ## Flags
 
 - `--url`: target URL, required
@@ -69,12 +79,20 @@ go run . --url http://localhost:3000/ --d 60 --live-web :8088
 - `--web-addr`: bind address for the web dashboard, default `:8088`
 - `--dashboard-report`: preload the dashboard from a JSON report file such as `report.json`
 - `--live-web`: serve a live dashboard at this address during a running test (example `:8088`), disabled by default
+- `--max-p95`: mark a measured run failed if p95 latency exceeds this duration (for example `300ms`)
+- `--max-error-rate`: mark a measured run failed if its error rate exceeds this percentage (0–100)
+- `--min-rps`: mark a measured run failed if achieved requests per second is below this value
+- `--warmup`: run a warm-up period before measured runs; it uses target concurrency and is excluded from reports and threshold evaluation (example `5s`)
+- `--runs`: number of measured runs, default `1`; with multiple runs, reports are written as `<prefix>-run-01`, `<prefix>-run-02`, and so on
+- `--required-passes`: number of measured runs that must meet all configured thresholds; default is a strict majority (2 of 3)
 
 ## Notes
 
 - By default, HTTP `2xx` and `3xx` responses are treated as successful requests.
 - You can override that with `--success-status`, for example `200-299,429` if `429` is acceptable for your test case.
 - The `--rps` limit is shared across all workers, so concurrency and request rate can be tuned independently.
+- Threshold flags are optional and can be combined. A measured run passes only when it meets every configured threshold. GoStress writes its report and exits with status `1` when the configured gate fails, which is useful for CI performance checks.
+- When using thresholds with repeated runs, each run is evaluated independently and the gate passes if the required number meet every threshold. The default is a strict majority; set `--required-passes` to choose a different count. `--warmup` runs once before measured runs and does not create a report. If `--live-web` is combined with repeated runs, the dashboard follows the final measured run.
 - `--ramp` gradually increases concurrency from 1 to `--c` over the specified duration, useful for finding the exact breaking point under increasing load. Must be shorter than `--d`.
 - Output files are written as `<prefix>.json`, `<prefix>.csv`, and `<prefix>.html` depending on `--formats`.
 - The HTML report includes a narrative summary plus built-in charts for reliability, latency, status codes, and transport errors.

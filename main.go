@@ -53,6 +53,12 @@ type Config struct {
 	HasMaxErrorRate      bool
 	MinRequestsPerSec    float64
 	HasMinRequestsPerSec bool
+	WarmupDuration       time.Duration
+	HasWarmup            bool
+	Runs                 int
+	HasRuns              bool
+	RequiredPasses       int
+	HasRequiredPasses    bool
 }
 
 type Result struct {
@@ -348,9 +354,12 @@ func parseFlags() (Config, error) {
 	webAddr := flag.String("web-addr", ":8088", "Address for the web dashboard server")
 	dashboardReport := flag.String("dashboard-report", "", "Load dashboard data from a JSON report file")
 	liveWeb := flag.String("live-web", "", "Serve a live dashboard at this address during the test run (example: :8088)")
-	maxP95 := flag.String("max-p95", "", "Fail the run if p95 latency exceeds this duration (example: 300ms)")
-	maxErrorRate := flag.Float64("max-error-rate", -1, "Fail the run if error rate exceeds this percentage (example: 1.0)")
-	minRPS := flag.Float64("min-rps", -1, "Fail the run if requests per second is below this value")
+	maxP95 := flag.String("max-p95", "", "Mark a measured run failed if p95 latency exceeds this duration (example: 300ms)")
+	maxErrorRate := flag.Float64("max-error-rate", -1, "Mark a measured run failed if error rate exceeds this percentage (example: 1.0)")
+	minRPS := flag.Float64("min-rps", -1, "Mark a measured run failed if requests per second is below this value")
+	warmup := flag.String("warmup", "", "Warm up the target before measured runs (example: 5s)")
+	runs := flag.Int("runs", 1, "Number of measured runs (default 1)")
+	requiredPasses := flag.Int("required-passes", 0, "Passing runs required for the gate (default: majority of --runs)")
 	flag.Parse()
 	provided := make(map[string]bool)
 	flag.Visit(func(f *flag.Flag) { provided[f.Name] = true })
@@ -375,6 +384,18 @@ func parseFlags() (Config, error) {
 		HasMaxErrorRate:      provided["max-error-rate"],
 		MinRequestsPerSec:    *minRPS,
 		HasMinRequestsPerSec: provided["min-rps"],
+		Runs:                 *runs,
+		HasRuns:              provided["runs"],
+		RequiredPasses:       *requiredPasses,
+		HasRequiredPasses:    provided["required-passes"],
+		HasWarmup:            provided["warmup"],
+	}
+	if provided["warmup"] {
+		parsedDuration, parseErr := time.ParseDuration(strings.TrimSpace(*warmup))
+		if parseErr != nil {
+			return Config{}, fmt.Errorf("invalid --warmup value %q: %w", *warmup, parseErr)
+		}
+		cfg.WarmupDuration = parsedDuration
 	}
 	if provided["max-p95"] {
 		cfg.HasMaxP95Latency = true
@@ -400,6 +421,28 @@ func parseFlags() (Config, error) {
 
 func validateAndNormalizeConfig(cfg Config) (Config, error) {
 	thresholdsSet := cfg.HasMaxP95Latency || cfg.HasMaxErrorRate || cfg.HasMinRequestsPerSec
+	if cfg.Runs == 0 && !cfg.HasRuns {
+		cfg.Runs = 1
+	}
+	if cfg.Runs < 1 {
+		return Config{}, errors.New("--runs must be at least 1")
+	}
+	if cfg.WarmupDuration < 0 {
+		return Config{}, errors.New("--warmup must be 0 or greater")
+	}
+	if cfg.HasRequiredPasses && !thresholdsSet {
+		return Config{}, errors.New("--required-passes requires at least one threshold flag")
+	}
+	if cfg.HasRequiredPasses {
+		if cfg.RequiredPasses < 1 || cfg.RequiredPasses > cfg.Runs {
+			return Config{}, fmt.Errorf("--required-passes must be between 1 and --runs (%d)", cfg.Runs)
+		}
+	} else if thresholdsSet {
+		cfg.RequiredPasses = cfg.Runs/2 + 1
+	}
+	if (cfg.ServeWeb || cfg.FromReport != "") && (cfg.HasWarmup || cfg.Runs > 1 || cfg.HasRequiredPasses) {
+		return Config{}, errors.New("--warmup, --runs, and --required-passes can only be used with a live stress test")
+	}
 	if thresholdsSet && (cfg.ServeWeb || cfg.FromReport != "") {
 		return Config{}, errors.New("threshold flags can only be used with a live stress test")
 	}
@@ -702,13 +745,95 @@ func parseOutputFormats(value string) ([]string, error) {
 }
 
 func runStressTest(cfg Config) error {
+	if cfg.Runs < 1 {
+		cfg.Runs = 1
+	}
+	client := &http.Client{}
+	defer client.CloseIdleConnections()
+	thresholdsSet := cfg.HasMaxP95Latency || cfg.HasMaxErrorRate || cfg.HasMinRequestsPerSec
+	if thresholdsSet && cfg.RequiredPasses < 1 {
+		cfg.RequiredPasses = cfg.Runs/2 + 1
+	}
+	if cfg.WarmupDuration > 0 {
+		fmt.Printf("Warm-up: %s (excluded from measured results)\n", cfg.WarmupDuration)
+		warmupCfg := cfg
+		warmupCfg.Duration = cfg.WarmupDuration
+		warmupCfg.RampDuration = 0
+		warmupCfg.LiveWebAddr = ""
+		if _, _, _, err := runStressTestOnce(warmupCfg, false, "Warm-up", client); err != nil {
+			return fmt.Errorf("warm-up failed: %w", err)
+		}
+		fmt.Println("Warm-up complete; starting measured runs.")
+	}
+
+	passedRuns := 0
+	var liveServer *http.Server
+	var liveAddr string
+	for run := 1; run <= cfg.Runs; run++ {
+		runCfg := cfg
+		runCfg.WarmupDuration = 0
+		runCfg.HasWarmup = false
+		if cfg.Runs > 1 {
+			runCfg.OutputPrefix = fmt.Sprintf("%s-run-%02d", cfg.OutputPrefix, run)
+			fmt.Printf("\nMeasured run %d/%d\n", run, cfg.Runs)
+		}
+		if cfg.LiveWebAddr != "" && run < cfg.Runs {
+			runCfg.LiveWebAddr = ""
+		}
+
+		phase := "Test"
+		if cfg.Runs > 1 {
+			phase = fmt.Sprintf("Run %d/%d", run, cfg.Runs)
+		}
+		summary, server, addr, err := runStressTestOnce(runCfg, true, phase, client)
+		if server != nil {
+			liveServer, liveAddr = server, addr
+		}
+		if err != nil {
+			stopLiveServer(liveServer)
+			return err
+		}
+
+		if thresholdsSet {
+			if thresholdErr := evaluateThresholds(cfg, summary); thresholdErr != nil {
+				fmt.Printf("Run %d threshold result: FAIL — %s\n", run, thresholdErr)
+			} else {
+				passedRuns++
+				fmt.Printf("Run %d threshold result: PASS\n", run)
+			}
+		}
+	}
+
+	var gateErr error
+	if thresholdsSet {
+		fmt.Printf("\nRepeatable gate: %d/%d runs passed; %d required\n", passedRuns, cfg.Runs, cfg.RequiredPasses)
+		if passedRuns < cfg.RequiredPasses {
+			gateErr = fmt.Errorf("repeatable threshold gate failed: %d of %d runs passed; %d required", passedRuns, cfg.Runs, cfg.RequiredPasses)
+			fmt.Println("Threshold result: FAIL")
+		} else {
+			fmt.Println("Threshold result: PASS")
+		}
+	} else if cfg.Runs > 1 {
+		fmt.Printf("\nCompleted %d measured runs. Per-run reports use the -run-NN suffix.\n", cfg.Runs)
+	}
+
+	if liveServer != nil {
+		fmt.Printf("\nTest finished. Live dashboard stays open at %s — press Ctrl+C to quit.\n", liveURL(liveAddr))
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		<-sig
+		signal.Stop(sig)
+		stopLiveServer(liveServer)
+	}
+	return gateErr
+}
+
+func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.Client) (Summary, *http.Server, string, error) {
 	limiter, err := newRateLimiter(cfg.RequestsPerSecond)
 	if err != nil {
-		return err
+		return Summary{}, nil, "", err
 	}
 	defer limiter.Stop()
-
-	client := &http.Client{}
 
 	var wg sync.WaitGroup
 	results := make(chan Result, cfg.Concurrency*100)
@@ -730,18 +855,17 @@ func runStressTest(cfg Config) error {
 		live = newLiveReporter(cfg, startTime, deadline, ramp)
 		addr, srv, err := startLiveServer(cfg.LiveWebAddr, live)
 		if err != nil {
-			return err
+			return Summary{}, nil, "", err
 		}
 		liveAddr = addr
 		liveServer = srv
-		defer stopLiveServer(liveServer)
 		fmt.Printf("Live dashboard: %s\n", liveURL(liveAddr))
 	}
 
 	var stopProgress chan struct{}
 	if live == nil {
 		stopProgress = make(chan struct{})
-		go showProgress(startTime, cfg.Duration, stopProgress, func() int {
+		go showProgress(startTime, cfg.Duration, stopProgress, phase, func() int {
 			return ramp.CurrentLimit()
 		})
 	}
@@ -824,20 +948,12 @@ func runStressTest(cfg Config) error {
 		live.finish()
 	}
 
-	reportErr := printAndSaveReport(cfg, startTime, summary)
-	thresholdErr := evaluateThresholds(cfg, summary)
-	if thresholdErr != nil {
-		fmt.Printf("\nThreshold result: FAIL\n%s\n", thresholdErr)
-	} else if cfg.HasMaxP95Latency || cfg.HasMaxErrorRate || cfg.HasMinRequestsPerSec {
-		fmt.Println("\nThreshold result: PASS")
+	if saveReport {
+		if err := printAndSaveReport(cfg, startTime, summary); err != nil {
+			return summary, liveServer, liveAddr, err
+		}
 	}
-	if live != nil {
-		fmt.Printf("\nTest finished. Live dashboard stays open at %s — press Ctrl+C to quit.\n", liveURL(liveAddr))
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-		<-sig
-	}
-	return errors.Join(reportErr, thresholdErr)
+	return summary, liveServer, liveAddr, nil
 }
 
 func evaluateThresholds(cfg Config, summary Summary) error {
@@ -861,7 +977,7 @@ func evaluateThresholds(cfg Config, summary Summary) error {
 	return errors.New(strings.Join(failures, "; "))
 }
 
-func showProgress(start time.Time, duration time.Duration, done <-chan struct{}, currentConcurrency func() int) {
+func showProgress(start time.Time, duration time.Duration, done <-chan struct{}, phase string, currentConcurrency func() int) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -874,9 +990,9 @@ func showProgress(start time.Time, duration time.Duration, done <-chan struct{},
 				percent = 100
 			}
 			concurrency := currentConcurrency()
-			fmt.Printf("\rTest Progress: %.1f%% | Concurrency: %d   ", percent, concurrency)
+			fmt.Printf("\r%s Progress: %.1f%% | Concurrency: %d   ", phase, percent, concurrency)
 		case <-done:
-			fmt.Printf("\rTest Completed: 100%%                        \n\n")
+			fmt.Printf("\r%s Completed: 100%%                        \n\n", phase)
 			return
 		}
 	}
