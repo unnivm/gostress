@@ -31,6 +31,8 @@ type statusRange struct {
 
 type Config struct {
 	URL                  string
+	ScenarioFile         string
+	Scenarios            []RequestScenario
 	Concurrency          int
 	Duration             time.Duration
 	Method               string
@@ -62,10 +64,12 @@ type Config struct {
 }
 
 type Result struct {
-	Latency    time.Duration
-	StatusCode int
-	BytesRead  int64
-	Error      error
+	Latency      time.Duration
+	StatusCode   int
+	BytesRead    int64
+	Error        error
+	ScenarioName string
+	Successful   bool
 }
 
 type LatencyStats struct {
@@ -92,40 +96,43 @@ type Summary struct {
 	ActualDuration      time.Duration
 	StatusCodes         map[int]int
 	TransportErrorTypes map[string]int
+	ScenarioResults     []ScenarioSummary
 }
 
 type TestReport struct {
-	StartTime         string         `json:"start_time"`
-	URL               string         `json:"url"`
-	Concurrency       int            `json:"concurrency"`
-	Duration          string         `json:"duration"`
-	Method            string         `json:"method"`
-	Payload           string         `json:"payload"`
-	Headers           []string       `json:"headers"`
-	SuccessStatusSpec string         `json:"success_status"`
-	RateLimitRPS      float64        `json:"rate_limit_rps"`
-	RampDuration      string         `json:"ramp_duration"`
-	OutputFormats     []string       `json:"output_formats"`
-	StatusCodes       map[string]int `json:"status_codes"`
-	ErrorTypes        map[string]int `json:"transport_error_types"`
-	TotalRequests     int            `json:"total_requests"`
-	FailedRequests    int            `json:"failed_requests"`
-	TransportErrors   int            `json:"transport_errors"`
-	HTTPFailures      int            `json:"http_failures"`
-	SuccessRequests   int            `json:"success_requests"`
-	SuccessRate       float64        `json:"success_rate"`
-	ErrorRate         float64        `json:"error_rate"`
-	RequestsPerSecond float64        `json:"requests_per_second"`
-	MinLatency        string         `json:"min_latency"`
-	MaxLatency        string         `json:"max_latency"`
-	AverageLatency    string         `json:"average_latency"`
-	P50Latency        string         `json:"p50_latency"`
-	P95Latency        string         `json:"p95_latency"`
-	P99Latency        string         `json:"p99_latency"`
-	TotalDataMB       float64        `json:"total_data_mb"`
-	AvgThroughputMB   float64        `json:"avg_throughput_mb_s"`
-	ThroughputPct     float64        `json:"throughput_pct"`
-	ActualDuration    string         `json:"actual_duration"`
+	StartTime         string            `json:"start_time"`
+	URL               string            `json:"url"`
+	ScenarioFile      string            `json:"scenario_file,omitempty"`
+	ScenarioResults   []ScenarioSummary `json:"scenario_results,omitempty"`
+	Concurrency       int               `json:"concurrency"`
+	Duration          string            `json:"duration"`
+	Method            string            `json:"method"`
+	Payload           string            `json:"payload"`
+	Headers           []string          `json:"headers"`
+	SuccessStatusSpec string            `json:"success_status"`
+	RateLimitRPS      float64           `json:"rate_limit_rps"`
+	RampDuration      string            `json:"ramp_duration"`
+	OutputFormats     []string          `json:"output_formats"`
+	StatusCodes       map[string]int    `json:"status_codes"`
+	ErrorTypes        map[string]int    `json:"transport_error_types"`
+	TotalRequests     int               `json:"total_requests"`
+	FailedRequests    int               `json:"failed_requests"`
+	TransportErrors   int               `json:"transport_errors"`
+	HTTPFailures      int               `json:"http_failures"`
+	SuccessRequests   int               `json:"success_requests"`
+	SuccessRate       float64           `json:"success_rate"`
+	ErrorRate         float64           `json:"error_rate"`
+	RequestsPerSecond float64           `json:"requests_per_second"`
+	MinLatency        string            `json:"min_latency"`
+	MaxLatency        string            `json:"max_latency"`
+	AverageLatency    string            `json:"average_latency"`
+	P50Latency        string            `json:"p50_latency"`
+	P95Latency        string            `json:"p95_latency"`
+	P99Latency        string            `json:"p99_latency"`
+	TotalDataMB       float64           `json:"total_data_mb"`
+	AvgThroughputMB   float64           `json:"avg_throughput_mb_s"`
+	ThroughputPct     float64           `json:"throughput_pct"`
+	ActualDuration    string            `json:"actual_duration"`
 }
 
 type countEntry struct {
@@ -354,6 +361,7 @@ func parseFlags() (Config, error) {
 	webAddr := flag.String("web-addr", ":8088", "Address for the web dashboard server")
 	dashboardReport := flag.String("dashboard-report", "", "Load dashboard data from a JSON report file")
 	liveWeb := flag.String("live-web", "", "Serve a live dashboard at this address during the test run (example: :8088)")
+	scenarioFile := flag.String("scenario-file", "", "Run a weighted request workload from a JSON file (replaces --url)")
 	maxP95 := flag.String("max-p95", "", "Mark a measured run failed if p95 latency exceeds this duration (example: 300ms)")
 	maxErrorRate := flag.Float64("max-error-rate", -1, "Mark a measured run failed if error rate exceeds this percentage (example: 1.0)")
 	minRPS := flag.Float64("min-rps", -1, "Mark a measured run failed if requests per second is below this value")
@@ -366,6 +374,7 @@ func parseFlags() (Config, error) {
 
 	cfg := Config{
 		URL:                  strings.TrimSpace(*urlFlag),
+		ScenarioFile:         strings.TrimSpace(*scenarioFile),
 		Concurrency:          *concurrency,
 		Duration:             time.Duration(*duration) * time.Second,
 		Method:               strings.ToUpper(strings.TrimSpace(*method)),
@@ -411,6 +420,12 @@ func parseFlags() (Config, error) {
 		return Config{}, err
 	}
 	cfg.OutputFormats = parsedFormats
+	if cfg.ScenarioFile != "" {
+		cfg.Scenarios, err = loadScenarioFile(cfg.ScenarioFile, cfg)
+		if err != nil {
+			return Config{}, err
+		}
+	}
 
 	if cfg.FromReport != "" && cfg.OutputPrefix == "report" {
 		cfg.OutputPrefix = strings.TrimSuffix(cfg.FromReport, filepath.Ext(cfg.FromReport))
@@ -421,6 +436,9 @@ func parseFlags() (Config, error) {
 
 func validateAndNormalizeConfig(cfg Config) (Config, error) {
 	thresholdsSet := cfg.HasMaxP95Latency || cfg.HasMaxErrorRate || cfg.HasMinRequestsPerSec
+	if cfg.ScenarioFile != "" && (cfg.ServeWeb || cfg.FromReport != "") {
+		return Config{}, errors.New("--scenario-file can only be used with a live stress test")
+	}
 	if cfg.Runs == 0 && !cfg.HasRuns {
 		cfg.Runs = 1
 	}
@@ -482,13 +500,21 @@ func validateAndNormalizeConfig(cfg Config) (Config, error) {
 		return cfg, nil
 	}
 
-	if cfg.URL == "" {
-		return Config{}, errors.New("--url is required")
-	}
-
-	parsedURL, err := url.ParseRequestURI(cfg.URL)
-	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
-		return Config{}, fmt.Errorf("invalid --url value %q", cfg.URL)
+	if cfg.ScenarioFile == "" {
+		if cfg.URL == "" {
+			return Config{}, errors.New("--url is required unless --scenario-file is provided")
+		}
+		parsedURL, err := url.ParseRequestURI(cfg.URL)
+		if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
+			return Config{}, fmt.Errorf("invalid --url value %q", cfg.URL)
+		}
+	} else {
+		if cfg.URL != "" {
+			return Config{}, errors.New("--url cannot be combined with --scenario-file; specify URLs in the scenario file")
+		}
+		if len(cfg.Scenarios) == 0 {
+			return Config{}, errors.New("--scenario-file must contain at least one scenario")
+		}
 	}
 
 	if cfg.Concurrency <= 0 {
@@ -542,10 +568,8 @@ func validateAndNormalizeConfig(cfg Config) (Config, error) {
 	return cfg, nil
 }
 
-func worker(client *http.Client, cfg Config, deadline time.Time, limiter rateLimiter, results chan<- Result, wg *sync.WaitGroup) {
+func worker(client *http.Client, cfg Config, selector *scenarioSelector, deadline time.Time, limiter rateLimiter, results chan<- Result, wg *sync.WaitGroup) {
 	defer wg.Done()
-
-	headers, _ := parseHeaders(cfg.Headers)
 
 	for {
 		if time.Now().After(deadline) {
@@ -559,9 +583,16 @@ func worker(client *http.Client, cfg Config, deadline time.Time, limiter rateLim
 			return
 		}
 
-		req, cancelReq, err := newRequest(cfg, headers, deadline)
+		scenario := selector.next()
+		scenarioCfg := cfg
+		scenarioCfg.URL = scenario.URL
+		scenarioCfg.Method = scenario.Method
+		scenarioCfg.Payload = scenario.Payload
+		scenarioCfg.SuccessStatusSpec = scenario.SuccessStatusSpec
+		scenarioCfg.SuccessStatus = scenario.SuccessStatus
+		req, cancelReq, err := newRequest(scenarioCfg, scenario.ParsedHeaders, deadline)
 		if err != nil {
-			results <- Result{Error: err}
+			results <- Result{Error: err, ScenarioName: scenario.Name}
 			continue
 		}
 
@@ -569,7 +600,7 @@ func worker(client *http.Client, cfg Config, deadline time.Time, limiter rateLim
 		resp, err := client.Do(req)
 		latency := time.Since(start)
 
-		result := Result{Latency: latency}
+		result := Result{Latency: latency, ScenarioName: scenario.Name}
 		if err != nil {
 			cancelReq()
 			result.Error = err
@@ -585,6 +616,8 @@ func worker(client *http.Client, cfg Config, deadline time.Time, limiter rateLim
 		result.BytesRead = n
 		if readErr != nil {
 			result.Error = readErr
+		} else {
+			result.Successful = statusMatches(resp.StatusCode, scenario.SuccessStatus)
 		}
 
 		results <- result
@@ -835,6 +868,12 @@ func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.C
 	}
 	defer limiter.Stop()
 
+	selector, err := newScenarioSelector(cfg)
+	if err != nil {
+		return Summary{}, nil, "", err
+	}
+	scenarioAccumulators := newScenarioAccumulators(selector.scenarios)
+
 	var wg sync.WaitGroup
 	results := make(chan Result, cfg.Concurrency*100)
 
@@ -883,7 +922,7 @@ func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.C
 					break
 				}
 				wg.Add(1)
-				go worker(client, cfg, deadline, limiter, results, &wg)
+				go worker(client, cfg, selector, deadline, limiter, results, &wg)
 				spawned++
 			}
 			time.Sleep(100 * time.Millisecond)
@@ -906,6 +945,9 @@ func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.C
 	for result := range results {
 		summary.TotalRequests++
 		totalBytes += result.BytesRead
+		if accumulator := scenarioAccumulators[result.ScenarioName]; accumulator != nil {
+			accumulator.add(result)
+		}
 		if live != nil {
 			live.sample(result)
 		}
@@ -918,7 +960,7 @@ func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.C
 		}
 
 		summary.StatusCodes[result.StatusCode]++
-		if statusMatches(result.StatusCode, cfg.SuccessStatus) {
+		if result.Successful || (result.ScenarioName == "" && statusMatches(result.StatusCode, cfg.SuccessStatus)) {
 			summary.SuccessRequests++
 			latencies = append(latencies, result.Latency)
 			continue
@@ -943,6 +985,7 @@ func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.C
 	if len(latencies) > 0 {
 		summary.LatencyStats = ComputeLatencyStats(latencies)
 	}
+	summary.ScenarioResults = scenarioSummaries(selector.scenarios, scenarioAccumulators, elapsed)
 
 	if live != nil {
 		live.finish()
@@ -1010,16 +1053,25 @@ func printAndSaveReport(cfg Config, startTime time.Time, summary Summary) error 
 	fmt.Println("1. Test Configuration")
 	fmt.Println("---------------------")
 	fmt.Printf("Test Start Time:       %s\n", startTime.Format("2006-01-02 15:04:05"))
-	fmt.Printf("Target URL:            %s\n", cfg.URL)
+	if cfg.ScenarioFile != "" {
+		fmt.Printf("Scenario File:         %s\n", cfg.ScenarioFile)
+		fmt.Printf("Scenario Count:        %d\n", len(cfg.Scenarios))
+	} else {
+		fmt.Printf("Target URL:            %s\n", cfg.URL)
+	}
 	fmt.Printf("Concurrency Level:     %d\n", cfg.Concurrency)
 	if cfg.RampDuration > 0 {
 		fmt.Printf("Ramp Duration:         %s (1 → %d workers)\n", cfg.RampDuration, cfg.Concurrency)
 	}
 	fmt.Printf("Test Duration:         %s\n", cfg.Duration)
-	fmt.Printf("Request Method:        %s\n", cfg.Method)
-	fmt.Printf("Payload/Body:          %s\n", safeDisplayValue(cfg.Payload))
-	fmt.Printf("Headers Used:          %s\n", safeDisplayValue(strings.Join(headersList, ", ")))
-	fmt.Printf("Success Statuses:      %s\n", cfg.SuccessStatusSpec)
+	if cfg.ScenarioFile != "" {
+		fmt.Println("Request Settings:      configured per scenario")
+	} else {
+		fmt.Printf("Request Method:        %s\n", cfg.Method)
+		fmt.Printf("Payload/Body:          %s\n", safeDisplayValue(cfg.Payload))
+		fmt.Printf("Headers Used:          %s\n", safeDisplayValue(strings.Join(headersList, ", ")))
+		fmt.Printf("Success Statuses:      %s\n", cfg.SuccessStatusSpec)
+	}
 	fmt.Printf("RPS Limit:             %s\n", formatRateLimit(cfg.RequestsPerSecond))
 	fmt.Printf("Output Formats:        %s\n", strings.Join(cfg.OutputFormats, ", "))
 	fmt.Printf("Output Prefix:         %s\n", cfg.OutputPrefix)
@@ -1063,6 +1115,17 @@ func printAndSaveReport(cfg Config, startTime time.Time, summary Summary) error 
 	fmt.Printf("Average Throughput:     %9.2f MB/s\n", summary.AvgThroughputMB)
 	fmt.Printf("Actual Duration:        %s\n", formatDuration(summary.ActualDuration))
 	fmt.Println()
+	if cfg.ScenarioFile != "" {
+		fmt.Println("5. Scenario Statistics")
+		fmt.Println("----------------------")
+		fmt.Printf("%-20s %-6s %9s %9s %9s %12s %12s %10s %10s\n", "Scenario", "Method", "Requests", "Success", "RPS", "Avg Latency", "p95 Latency", "HTTP Fail", "Transport")
+		for _, scenario := range summary.ScenarioResults {
+			fmt.Printf("%-20s %-6s %9d %8.2f%% %9.2f %12s %12s %10d %10d\n",
+				safeDisplayValue(scenario.Name), scenario.Method, scenario.TotalRequests, scenario.SuccessRate,
+				scenario.RequestsPerSecond, scenario.AverageLatency, scenario.P95Latency, scenario.HTTPFailures, scenario.TransportErrors)
+		}
+		fmt.Println()
+	}
 
 	report := buildReport(cfg, startTime, headersList, summary)
 	files, err := writeReports(report, cfg.OutputPrefix, cfg.OutputFormats)
@@ -1078,6 +1141,8 @@ func buildReport(cfg Config, startTime time.Time, headersList []string, summary 
 	return TestReport{
 		StartTime:         startTime.Format("2006-01-02 15:04:05"),
 		URL:               cfg.URL,
+		ScenarioFile:      cfg.ScenarioFile,
+		ScenarioResults:   append([]ScenarioSummary(nil), summary.ScenarioResults...),
 		Concurrency:       cfg.Concurrency,
 		Duration:          cfg.Duration.String(),
 		Method:            cfg.Method,
@@ -1159,6 +1224,7 @@ func renderCSVReport(report TestReport) ([]byte, error) {
 		{"metric", "value"},
 		{"start_time", report.StartTime},
 		{"url", report.URL},
+		{"scenario_file", report.ScenarioFile},
 		{"concurrency", fmt.Sprintf("%d", report.Concurrency)},
 		{"duration", report.Duration},
 		{"method", report.Method},
@@ -1192,6 +1258,23 @@ func renderCSVReport(report TestReport) ([]byte, error) {
 	}
 	for _, entry := range formatStringMapEntries("transport_error", report.ErrorTypes) {
 		rows = append(rows, []string{entry[0], entry[1]})
+	}
+	for _, scenario := range report.ScenarioResults {
+		prefix := "scenario." + scenario.Name + "."
+		rows = append(rows,
+			[]string{prefix + "url", scenario.URL},
+			[]string{prefix + "method", scenario.Method},
+			[]string{prefix + "weight", fmt.Sprintf("%d", scenario.Weight)},
+			[]string{prefix + "success_status", scenario.SuccessStatusSpec},
+			[]string{prefix + "total_requests", fmt.Sprintf("%d", scenario.TotalRequests)},
+			[]string{prefix + "success_rate", fmt.Sprintf("%.2f", scenario.SuccessRate)},
+			[]string{prefix + "error_rate", fmt.Sprintf("%.2f", scenario.ErrorRate)},
+			[]string{prefix + "requests_per_second", fmt.Sprintf("%.2f", scenario.RequestsPerSecond)},
+			[]string{prefix + "average_latency", scenario.AverageLatency},
+			[]string{prefix + "p95_latency", scenario.P95Latency},
+			[]string{prefix + "http_failures", fmt.Sprintf("%d", scenario.HTTPFailures)},
+			[]string{prefix + "transport_errors", fmt.Sprintf("%d", scenario.TransportErrors)},
+		)
 	}
 
 	if err := writer.WriteAll(rows); err != nil {
@@ -1674,7 +1757,11 @@ func renderHTMLReport(report TestReport) ([]byte, error) {
       <h1>Performance Report</h1>
       <p class="subtitle">{{.SummaryHeadline}}</p>
       <div class="meta">
+        {{if .Report.ScenarioResults}}
+        <span class="pill"><b>{{len .Report.ScenarioResults}}</b> request scenarios</span>
+        {{else}}
         <span class="pill"><b>{{.Report.Method}}</b> {{.Report.URL}}</span>
+        {{end}}
         <span class="pill"><b>{{.Report.Concurrency}}</b> workers</span>
         {{if .Report.RampDuration}}<span class="pill">Ramp <b>{{.Report.RampDuration}}</b></span>{{end}}
         <span class="pill"><b>{{.Report.Duration}}</b> target</span>
@@ -1762,17 +1849,43 @@ func renderHTMLReport(report TestReport) ([]byte, error) {
           <span class="tag">Setup</span>
         </div>
         <div class="config-grid">
+          {{if .Report.ScenarioResults}}
+          <div class="config-row"><span class="key">Scenario file</span><span class="val">{{.Report.ScenarioFile}}</span></div>
+          {{else}}
           <div class="config-row"><span class="key">Success statuses</span><span class="val">{{.Report.SuccessStatusSpec}}</span></div>
+          <div class="config-row"><span class="key">Method</span><span class="val">{{.Report.Method}}</span></div>
+          <div class="config-row"><span class="key">Headers</span><span class="val">{{defaultText (join .Report.Headers ", ") "(none)"}}</span></div>
+          <div class="config-row"><span class="key">Payload</span><span class="val">{{defaultText .Report.Payload "(none)"}}</span></div>
+          {{end}}
           <div class="config-row"><span class="key">RPS limit</span><span class="val">{{formatRate .Report.RateLimitRPS}}</span></div>
           <div class="config-row"><span class="key">Concurrency</span><span class="val">{{.Report.Concurrency}}</span></div>
           <div class="config-row"><span class="key">Ramp</span><span class="val">{{defaultText .Report.RampDuration "(none)"}}</span></div>
           <div class="config-row"><span class="key">Duration</span><span class="val">{{.Report.Duration}}</span></div>
-          <div class="config-row"><span class="key">Method</span><span class="val">{{.Report.Method}}</span></div>
-          <div class="config-row"><span class="key">Headers</span><span class="val">{{defaultText (join .Report.Headers ", ") "(none)"}}</span></div>
-          <div class="config-row"><span class="key">Payload</span><span class="val">{{defaultText .Report.Payload "(none)"}}</span></div>
         </div>
       </div>
     </div>
+
+    {{if .Report.ScenarioResults}}
+    <div class="card" style="margin:20px 0;">
+      <div class="section-title">
+        <h2>Scenario Breakdown</h2>
+        <span class="tag">Weighted workload</span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;min-width:900px;border-collapse:collapse;font-size:13px;">
+          <thead><tr style="color:var(--muted);text-align:left;border-bottom:1px solid var(--border);">
+            <th style="padding:10px;">Scenario / URL</th><th style="padding:10px;">Method</th><th style="padding:10px;">Weight</th><th style="padding:10px;">Requests</th><th style="padding:10px;">Success</th><th style="padding:10px;">RPS</th><th style="padding:10px;">Average</th><th style="padding:10px;">p95</th><th style="padding:10px;">HTTP fails</th><th style="padding:10px;">Transport</th>
+          </tr></thead>
+          <tbody>{{range .Report.ScenarioResults}}
+            <tr style="border-bottom:1px solid var(--border);">
+              <td style="padding:10px;max-width:280px;word-break:break-word;"><strong>{{.Name}}</strong><br><span style="color:var(--muted);">{{.URL}}</span><br><span style="color:var(--muted);font-size:11px;">Success: {{.SuccessStatusSpec}}</span></td>
+              <td style="padding:10px;">{{.Method}}</td><td style="padding:10px;">{{.Weight}}</td><td style="padding:10px;">{{.TotalRequests}}</td><td style="padding:10px;">{{printf "%.2f%%" .SuccessRate}}</td><td style="padding:10px;">{{printf "%.2f" .RequestsPerSecond}}</td><td style="padding:10px;">{{.AverageLatency}}</td><td style="padding:10px;">{{.P95Latency}}</td><td style="padding:10px;">{{.HTTPFailures}}</td><td style="padding:10px;">{{.TransportErrors}}</td>
+            </tr>{{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {{end}}
 
     <div class="grid-2">
       <div class="card">
@@ -2024,6 +2137,12 @@ func buildHTMLReportView(report TestReport) htmlReportView {
 }
 
 func buildSummaryHeadline(report TestReport) string {
+	if len(report.ScenarioResults) > 0 {
+		return fmt.Sprintf(
+			"This run exercised %d request scenarios, sent %d requests over %s, and finished with a %.2f%% success rate.",
+			len(report.ScenarioResults), report.TotalRequests, report.ActualDuration, report.SuccessRate,
+		)
+	}
 	return fmt.Sprintf(
 		"This run sent %d requests to %s over %s, sustained %.2f requests per second, and finished with a %.2f%% success rate.",
 		report.TotalRequests,
@@ -2035,6 +2154,13 @@ func buildSummaryHeadline(report TestReport) string {
 }
 
 func buildSummaryParagraphs(report TestReport) []string {
+	if len(report.ScenarioResults) > 0 {
+		return []string{
+			fmt.Sprintf("The workload used %d named request scenarios with weighted selection, %d concurrent workers, and a configured duration of %s. Each scenario applies its own HTTP method and successful-status rules; the table below breaks down request volume, latency, and failures by endpoint.", len(report.ScenarioResults), report.Concurrency, report.Duration),
+			buildReliabilityNote(report),
+			buildLatencyNote(report),
+		}
+	}
 	paragraphs := []string{
 		fmt.Sprintf(
 			"The test exercised %s with %d concurrent workers for a configured duration of %s. Success was defined by the status range %s, and the observed throughput reached %.2f requests per second while transferring %.2f MB in total.",

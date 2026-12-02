@@ -17,6 +17,7 @@
 - Tracks throughput and latency percentiles
 - Counts HTTP status codes separately from transport errors
 - Writes reports in `json`, `csv`, and/or `html`
+- Runs weighted workloads across multiple endpoints from a JSON scenario file
 
 ## Usage
 
@@ -61,9 +62,27 @@ go run . --url http://localhost:8080/api/health --d 60 --warmup 5s \
   --runs 3 --required-passes 2 --max-p95 300ms --max-error-rate 1
 ```
 
+For a mixed workload, define named scenarios and relative weights in JSON:
+
+```json
+{
+  "scenarios": [
+    {"name": "browse", "url": "http://localhost:8080/api/products", "method": "GET", "weight": 7},
+    {"name": "search", "url": "http://localhost:8080/api/search?q=go", "method": "GET", "weight": 2},
+    {"name": "create-order", "url": "http://localhost:8080/api/orders", "method": "POST", "payload": "{\"sku\":\"demo\"}", "headers": {"Authorization": "Bearer token"}, "success_status": "200-299", "weight": 1}
+  ]
+}
+```
+
+```bash
+go run . --scenario-file examples/scenarios.json --c 50 --d 60 \
+  --rps 200 --formats json,csv,html --output reports/mixed-workload
+```
+
 ## Flags
 
-- `--url`: target URL, required
+- `--url`: target URL for a single-endpoint test; required unless `--scenario-file` is used
+- `--scenario-file`: JSON file containing named, weighted request scenarios; replaces `--url`
 - `--c`: concurrency level, default `10`
 - `--d`: duration in seconds, default `10`
 - `--method`: `GET` or `POST`, default `GET`
@@ -89,6 +108,8 @@ go run . --url http://localhost:8080/api/health --d 60 --warmup 5s \
 ## Notes
 
 - By default, HTTP `2xx` and `3xx` responses are treated as successful requests.
+- Each scenario requires a unique `name` and an absolute `url`. `method`, `payload`, `headers`, and `success_status` are optional and inherit the matching global CLI setting when omitted. Scenario-specific headers override global `--headers`; `weight` defaults to `1` and controls relative selection frequency.
+- Scenario weights are relative: weights `7`, `2`, and `1` target roughly 70%, 20%, and 10% of requests over a sufficiently large run. Random selection means short runs may differ from those proportions. JSON, CSV, and HTML reports include final per-scenario request, success, latency, and failure metrics.
 - You can override that with `--success-status`, for example `200-299,429` if `429` is acceptable for your test case.
 - The `--rps` limit is shared across all workers, so concurrency and request rate can be tuned independently.
 - Threshold flags are optional and can be combined. A measured run passes only when it meets every configured threshold. GoStress writes its report and exits with status `1` when the configured gate fails, which is useful for CI performance checks.

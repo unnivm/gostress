@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,7 @@ type livePoint struct {
 	SuccessRate  float64 `json:"success_rate"`
 	ErrorRate    float64 `json:"error_rate"`
 	AvgLatencyMs float64 `json:"average_latency_ms"`
+	P99LatencyMs float64 `json:"p99_latency_ms"`
 }
 
 type liveSnapshot struct {
@@ -73,6 +75,8 @@ type secondBucket struct {
 	bytes     atomic.Int64
 	latencyNs atomic.Int64
 	latencyN  atomic.Int64
+	samples   []int64
+	mu        sync.Mutex
 }
 
 func resetSecondBucket(b *secondBucket, t int64) {
@@ -85,6 +89,9 @@ func resetSecondBucket(b *secondBucket, t int64) {
 	b.bytes.Store(0)
 	b.latencyNs.Store(0)
 	b.latencyN.Store(0)
+	b.mu.Lock()
+	b.samples = b.samples[:0]
+	b.mu.Unlock()
 }
 
 type latencyHistogram struct {
@@ -232,12 +239,22 @@ func (r *liveReporter) sample(res Result) {
 
 	b.bytes.Add(int64(res.BytesRead))
 	r.bytes.Add(int64(res.BytesRead))
-	if statusMatches(res.StatusCode, r.cfg.SuccessStatus) {
+	isSuccessful := statusMatches(res.StatusCode, r.cfg.SuccessStatus)
+	if res.ScenarioName != "" {
+		isSuccessful = res.Successful
+	}
+	if isSuccessful {
 		b.success.Add(1)
 		r.success.Add(1)
 		b.latencyNs.Add(int64(res.Latency))
 		b.latencyN.Add(1)
 		r.hist.add(res.Latency)
+
+		b.mu.Lock()
+		if len(b.samples) < 1000 {
+			b.samples = append(b.samples, int64(res.Latency))
+		}
+		b.mu.Unlock()
 		return
 	}
 
@@ -390,6 +407,17 @@ func (r *liveReporter) timelineLocked() []livePoint {
 		pt.ErrorRate = float64(b.failed.Load()) / float64(requests) * 100
 		if n := b.latencyN.Load(); n > 0 {
 			pt.AvgLatencyMs = float64(b.latencyNs.Load()/n) / 1e6
+
+			b.mu.Lock()
+			if len(b.samples) > 0 {
+				sort.Slice(b.samples, func(i, j int) bool { return b.samples[i] < b.samples[j] })
+				p99Idx := int(float64(len(b.samples)) * 0.99)
+				if p99Idx >= len(b.samples) {
+					p99Idx = len(b.samples) - 1
+				}
+				pt.P99LatencyMs = float64(b.samples[p99Idx]) / 1e6
+			}
+			b.mu.Unlock()
 		}
 		collected = append(collected, pt)
 	}
@@ -407,6 +435,116 @@ func (r *liveReporter) serveJSON(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(r.snapshot())
 }
+
+const livePageHTML = `<!DOCTYPE html>
+<html>
+<head>
+  <title>gostress — Live</title>
+  <style>
+    :root { --bg: #0c1117; --surface: #161b22; --border: #30363d; --txt: #e6edf3; --dim: #8b949e; --acc: #58a6ff; --green: #3fb950; --red: #f85149; --amber: #d29922; --purple: #bc8cff; }
+    body { background: var(--bg); color: var(--txt); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; margin: 0; padding: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .label { color: var(--dim); font-size: 11px; text-transform: uppercase; margin-bottom: 4px; letter-spacing: .4px; }
+    .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .chart-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; position: relative; }
+    canvas { width: 100%; height: 300px; display: block; }
+    .legend { display: flex; gap: 20px; justify-content: center; margin-top: 12px; font-size: 13px; }
+    .leg-item { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; }
+  </style>
+</head>
+<body>
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px;">
+    <h1 style="margin:0; font-size:20px;">GoStress live dashboard</h1>
+    <div id="status" style="font-size:13px; color:var(--dim);">connecting...</div>
+  </div>
+
+  <div class="grid">
+    <div class="card"><div class="label">Requests/s</div><div id="rps" class="value">0</div></div>
+    <div class="card"><div class="label">Throughput</div><div id="tput" class="value">0 MB/s</div></div>
+    <div class="card"><div class="label">Total Requests</div><div id="total" class="value">0</div></div>
+    <div class="card"><div class="label">Success Rate</div><div id="sr" class="value">0%</div></div>
+    <div class="card"><div class="label">Avg Latency</div><div id="avg" class="value">0ms</div></div>
+    <div class="card"><div class="label">p99 Latency</div><div id="p99" class="value">0ms</div></div>
+    <div class="card"><div class="label">Transport Err</div><div id="trans" class="value">0</div></div>
+    <div class="card"><div class="label">HTTP Failures</div><div id="http" class="value">0</div></div>
+  </div>
+
+  <div class="chart-wrap">
+    <canvas id="chart"></canvas>
+    <div class="legend">
+      <div class="leg-item"><div class="dot" style="background:var(--acc)"></div> Requests/s</div>
+      <div class="leg-item"><div class="dot" style="background:var(--purple)"></div> Avg Latency (ms)</div>
+      <div class="leg-item"><div class="dot" style="background:var(--red)"></div> p99 Latency (ms)</div>
+    </div>
+  </div>
+
+  <script>
+    const $ = s => document.querySelector(s);
+    const canvas = $('#chart');
+    const ctx = canvas.getContext('2d');
+    let data = [];
+
+    async function update() {
+      try {
+        const r = await fetch('/api/live');
+        const s = await r.json();
+        data = s.timeline;
+
+        $('#rps').textContent = s.requests_per_second ? s.requests_per_second.toFixed(1) : '0';
+        $('#tput').textContent = s.avg_throughput_mb_s ? s.avg_throughput_mb_s.toFixed(2) + ' MB/s' : '0 MB/s';
+        $('#total').textContent = s.total_requests.toLocaleString();
+        $('#sr').textContent = s.success_rate ? s.success_rate.toFixed(1) + '%' : '0%';
+        $('#avg').textContent = s.average_latency || '0ms';
+        $('#p99').textContent = s.p99_latency || '0ms';
+        $('#trans').textContent = s.transport_errors.toLocaleString();
+        $('#http').textContent = s.http_failures.toLocaleString();
+        $('#status').textContent = s.running ? 'running' : (s.finished ? 'finished' : 'idle');
+
+        draw();
+      } catch (e) {
+        $('#status').textContent = 'error';
+      }
+    }
+
+    function draw() {
+      const w = canvas.width = canvas.offsetWidth * devicePixelRatio;
+      const h = canvas.height = canvas.offsetHeight * devicePixelRatio;
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+      const cw = canvas.offsetWidth;
+      const ch = canvas.offsetHeight;
+
+      ctx.clearRect(0, 0, cw, ch);
+      if (!data || !data.length) return;
+
+      const maxRps = Math.max(...data.map(p => p.requests), 1);
+      const maxLat = Math.max(...data.map(p => Math.max(p.avg_latency_ms || 0, p.p99_latency_ms || 0)), 1);
+      const step = cw / 300;
+
+      const plot = (key, color, isLat) => {
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        data.forEach((p, i) => {
+          const x = i * step;
+          const val = p[key] || 0;
+          const y = isLat ? ch - (val / maxLat * ch * 0.8) - 20 : ch - (val / maxRps * ch * 0.8) - 20;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      };
+
+      plot('requests', '#58a6ff', false);
+      plot('average_latency_ms', '#bc8cff', true);
+      plot('p99_latency_ms', '#f85149', true);
+    }
+
+    setInterval(update, 1000);
+    update();
+  </script>
+</body>
+</html>`
 
 func serveLivePage(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodGet {
@@ -456,208 +594,3 @@ func liveURL(addr string) string {
 	}
 	return "http://" + net.JoinHostPort(host, port) + "/live"
 }
-
-const livePageHTML = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gostress · live</title>
-<style>
-:root{
-  --bg:#0d1620; --panel:#13202c; --line:#22313f;
-  --text:#e8eef4; --muted:#8aa0b4;
-  --sea:#34d399; --ember:#fbbf24; --rose:#f87171;
-  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
-}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}
-.wrap{max-width:1080px;margin:0 auto;padding:24px}
-.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:20px}
-.title{font-size:22px;font-weight:700;letter-spacing:.04em}
-.title b{color:var(--sea)}
-.sub{color:var(--muted);font-size:13px;margin-top:6px;word-break:break-all;font-family:var(--mono)}
-.state{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:8px 14px;font-size:13px;background:var(--panel);border:1px solid var(--line)}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--sea);animation:pulse 1.4s infinite}
-@keyframes pulse{50%{opacity:.35}}
-.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
-.card .k{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
-.card .v{font-size:26px;font-weight:700;margin-top:8px;font-variant-numeric:tabular-nums}
-.card .v small{font-size:14px;color:var(--muted);font-weight:500}
-.row{display:grid;grid-template-columns:2fr 1.2fr;gap:14px;margin-top:14px}
-.track{height:12px;border-radius:999px;background:#1a2836;overflow:hidden;margin-top:12px}
-.bar{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--sea),#0ea5e9);transition:width .8s ease}
-.donut-wrap{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px}
-.donut{width:120px;height:120px;transform:rotate(-90deg)}
-.donut circle{fill:none;stroke-width:14;stroke-linecap:round}
-.legend{display:grid;gap:6px;font-size:13px;color:var(--muted)}
-.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}
-.legend .ok::before{background:var(--sea)}
-.legend .http::before{background:var(--ember)}
-.legend .tr::before{background:var(--rose)}
-.chart-card{margin-top:14px}
-canvas{width:100%;height:260px;display:block}
-.banner{display:none;margin-top:14px;padding:14px 16px;border-radius:14px;background:#0b3b2e;border:1px solid #1d6f52;color:#b9f5dc;font-size:14px}
-@media(max-width:820px){.grid{grid-template-columns:repeat(3,1fr)}.row{grid-template-columns:1fr}}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="head">
-    <div>
-      <div class="title">gostress <b>·</b> live dashboard</div>
-      <div class="sub" id="meta">connecting…</div>
-    </div>
-    <div class="state"><span class="dot"></span><span id="status">Running</span></div>
-  </div>
-
-  <div class="grid">
-    <div class="card"><div class="k">Requests / s</div><div class="v" id="rps">–</div></div>
-    <div class="card"><div class="k">Success</div><div class="v" id="succ">–</div></div>
-    <div class="card"><div class="k">p95 latency</div><div class="v" id="p95">–</div></div>
-    <div class="card"><div class="k">Elapsed</div><div class="v" id="el">–</div></div>
-    <div class="card"><div class="k">Concurrency</div><div class="v" id="conc">–</div></div>
-    <div class="card"><div class="k">Throughput</div><div class="v" id="tp">–</div></div>
-  </div>
-
-  <div class="row">
-    <div class="card">
-      <div class="k">Test progress</div>
-      <div class="v" id="pctText">0%</div>
-      <div class="track"><div class="bar" id="bar"></div></div>
-      <div style="margin-top:12px;color:var(--muted);font-size:12px">total requests: <b style="color:var(--text)" id="total">0</b> &nbsp;·&nbsp; transport errors: <b style="color:var(--text)" id="err">0</b></div>
-    </div>
-    <div class="card">
-      <div class="k">Reliability</div>
-      <div class="donut-wrap">
-        <svg class="donut" viewBox="0 0 120 120">
-          <circle cx="60" cy="60" r="52" stroke="#1a2836" stroke-width="14"></circle>
-          <circle id="arcOk" cx="60" cy="60" r="52" stroke="var(--sea)" stroke-width="14" stroke-dasharray="0 327"></circle>
-          <circle id="arcHttp" cx="60" cy="60" r="52" stroke="var(--ember)" stroke-width="14" stroke-dasharray="0 0"></circle>
-          <circle id="arcTr" cx="60" cy="60" r="52" stroke="var(--rose)" stroke-width="14" stroke-dasharray="0 0"></circle>
-        </svg>
-        <div class="legend">
-          <span class="ok" id="lgOk">success 0%</span>
-          <span class="http" id="lgHttp">http failures 0%</span>
-          <span class="tr" id="lgTr">transport 0%</span>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="card chart-card">
-    <div class="k">Traffic timeline (per second)</div>
-    <canvas id="chart"></canvas>
-  </div>
-
-  <div class="banner" id="banner">Test complete — final report saved. The dashboard now shows final aggregates.</div>
-</div>
-<script>
-var CIRC=327;
-function $(id){return document.getElementById(id)}
-function setupChart(){
-  var c=$('chart');var ctx=c.getContext('2d');
-  function resize(){
-    var dpr=window.devicePixelRatio||1;
-    var w=c.clientWidth||640;
-    c.width=w*dpr;c.height=260*dpr;
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-  }
-  resize();
-  window.addEventListener('resize',resize);
-  return ctx;
-}
-var ctx=setupChart();
-function draw(timeline){
-  var W=Math.max(100,$('chart').clientWidth||640);var H=258;
-  ctx.clearRect(0,0,W,H);
-  if(!timeline||!timeline.length)return;
-  var maxR=1,maxL=1,maxE=1;
-  for(var i=0;i<timeline.length;i++){
-    var p=timeline[i];
-    if(p.requests>maxR)maxR=p.requests;
-    if(p.average_latency_ms>maxL)maxL=p.average_latency_ms;
-    if(p.error_rate>maxE)maxE=p.error_rate;
-  }
-  var padB=4;
-  function yA(v,m){return padB+(H-padB)*(1-v/m)}
-  var step=W/(timeline.length-1||1);
-  ctx.beginPath();
-  ctx.moveTo(0,H);
-  for(var i=0;i<timeline.length;i++)ctx.lineTo(i*step,yA(timeline[i].requests,maxR));
-  ctx.lineTo((timeline.length-1)*step,H);
-  ctx.closePath();
-  ctx.fillStyle='rgba(52,211,153,0.16)';
-  ctx.fill();
-  ctx.beginPath();
-  for(var i=0;i<timeline.length;i++){var X=i*step;var Y=yA(timeline[i].requests,maxR);if(i===0)ctx.moveTo(X,Y);else ctx.lineTo(X,Y);}
-  ctx.strokeStyle='#34d399';ctx.lineWidth=2;ctx.stroke();
-  ctx.beginPath();
-  for(var i=0;i<timeline.length;i++){var X=i*step;var Y=yA(timeline[i].average_latency_ms,maxL);if(i===0)ctx.moveTo(X,Y);else ctx.lineTo(X,Y);}
-  ctx.strokeStyle='#38bdf8';ctx.lineWidth=1.5;ctx.stroke();
-  ctx.beginPath();
-  for(var i=0;i<timeline.length;i++){var X=i*step;var Y=yA(timeline[i].error_rate,maxE);if(i===0)ctx.moveTo(X,Y);else ctx.lineTo(X,Y);}
-  ctx.strokeStyle='#f87171';ctx.lineWidth=1.5;ctx.stroke();
-}
-function renderDonut(ok,http,tr){
-  var tot=ok+http+tr;
-  if(tot<=0){tot=1}
-  var okP=ok/tot,httpP=http/tot;
-  $('arcOk').setAttribute('stroke-dasharray',(CIRC*okP).toFixed(1)+' '+(CIRC-CIRC*okP).toFixed(1));
-  var off=CIRC*okP;
-  $('arcHttp').setAttribute('stroke-dasharray','0 '+off.toFixed(1)+' '+(CIRC*httpP).toFixed(1)+' '+(CIRC-CIRC*httpP-off).toFixed(1));
-  var off2=off+CIRC*httpP;
-  $('arcTr').setAttribute('stroke-dasharray','0 '+off2.toFixed(1)+' '+(CIRC*(tr/tot)).toFixed(1)+' '+(CIRC-CIRC*(tr/tot)-off2).toFixed(1));
-  $('lgOk').textContent='success '+Math.round(okP*100)+'%';
-  $('lgHttp').textContent='http failures '+Math.round(httpP*100)+'%';
-  $('lgTr').textContent='transport '+Math.round(tr/tot*100)+'%';
-}
-function metaText(d){
-  var s=d.method+' '+d.url+' · concurrency '+d.target_concurrency;
-  if(d.rate_limit_rps>0)s=s+' · rps '+d.rate_limit_rps;
-  s=s+' · '+d.duration;
-  if(d.ramp_duration)s=s+' · ramp '+d.ramp_duration;
-  return s;
-}
-var prev={finished:false,elapsed:0};
-async function tick(){
-  try{
-    var res=await fetch('/api/live',{cache:'no-store'});
-    if(!res.ok)return;
-    var d=await res.json();
-    if(d.running&&(prev.finished||d.elapsed_seconds<prev.elapsed)){
-      $('status').textContent='Running';
-      $('banner').style.display='none';
-      $('total').textContent='0';
-      $('err').textContent='0';
-    }
-    $('rps').textContent=d.requests_per_second.toFixed(1);
-    $('succ').textContent=d.success_rate.toFixed(1)+'%';
-    $('p95').textContent=d.p95_latency;
-    $('el').textContent=Math.round(d.elapsed_seconds)+'s / '+d.duration;
-    $('conc').textContent=d.concurrency;
-    $('tp').textContent=d.throughput_pct.toFixed(1)+'%';
-    $('pctText').textContent=Math.round(d.percent)+'%';
-    $('bar').style.width=d.percent+'%';
-    $('total').textContent=d.total_requests;
-    $('err').textContent=d.transport_errors;
-    $('meta').textContent=metaText(d);
-    renderDonut(d.success_requests,d.http_failures,d.transport_errors);
-    draw(d.timeline);
-    if(d.finished){
-      $('status').textContent='Completed';
-      $('banner').style.display='block';
-      $('bar').style.width='100%';
-      $('pctText').textContent='100%';
-    }
-    prev.finished=d.finished;
-    prev.elapsed=d.elapsed_seconds;
-  }catch(e){}
-}
-var timer=setInterval(tick,1000);
-tick();
-</script>
-</body>
-</html>`
