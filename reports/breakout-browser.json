@@ -1,0 +1,36 @@
+{
+  "started_at": "2026-12-05T13:09:14+05:30",
+  "name": "Breakout Journal: open Retracement",
+  "start_url": "http://localhost:8080/",
+  "final_url": "http://localhost:8080/",
+  "page_title": "Breakout Journal",
+  "duration": "4.53759675s",
+  "passed": true,
+  "steps": [
+    {
+      "number": 1,
+      "action": "assert_text",
+      "selector": "body",
+      "duration": "47.575458ms",
+      "passed": true
+    },
+    {
+      "number": 2,
+      "action": "click",
+      "selector": "#retracementNav",
+      "duration": "2.214200834s",
+      "passed": true
+    },
+    {
+      "number": 3,
+      "action": "assert_text",
+      "selector": "body",
+      "duration": "5.868125ms",
+      "passed": true
+    }
+  ],
+  "performance": {
+    "dom_content_loaded_ms": 30.40000009536743,
+    "load_event_ms": 86.5
+  }
+}

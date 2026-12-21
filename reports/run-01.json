@@ -1,0 +1,42 @@
+{
+  "start_time": "2026-06-26 13:09:10",
+  "url": "http://localhost:8080/",
+  "concurrency": 500000,
+  "duration": "30s",
+  "method": "GET",
+  "payload": "",
+  "headers": [
+    "Authorization: Bearer token",
+    "X-Trace: demo"
+  ],
+  "success_status": "200-299,409",
+  "rate_limit_rps": 200,
+  "output_formats": [
+    "json",
+    "csv",
+    "html"
+  ],
+  "status_codes": {
+    "401": 5985
+  },
+  "transport_error_types": {
+    "deadline_exceeded": 346
+  },
+  "total_requests": 6331,
+  "failed_requests": 6331,
+  "transport_errors": 346,
+  "http_failures": 5985,
+  "success_requests": 0,
+  "success_rate": 0,
+  "error_rate": 100,
+  "requests_per_second": 196.42697491533337,
+  "min_latency": "0s",
+  "max_latency": "0s",
+  "average_latency": "0s",
+  "p50_latency": "0s",
+  "p95_latency": "0s",
+  "p99_latency": "0s",
+  "total_data_mb": 0,
+  "avg_throughput_mb_s": 0,
+  "actual_duration": "32.230807417s"
+}

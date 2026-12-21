@@ -1,0 +1,98 @@
+{
+  "start_time": "2026-12-02 10:49:15",
+  "url": "",
+  "scenario_file": "examples/scenarios.json",
+  "scenario_results": [
+    {
+      "name": "browse",
+      "url": "http://localhost:8080/api/daily-ema-scan",
+      "method": "GET",
+      "weight": 7,
+      "success_status": "200-399",
+      "total_requests": 50,
+      "success_requests": 0,
+      "failed_requests": 50,
+      "transport_errors": 50,
+      "http_failures": 0,
+      "success_rate": 0,
+      "error_rate": 100,
+      "requests_per_second": 0.8321815270537992,
+      "min_latency": "0s",
+      "max_latency": "0s",
+      "average_latency": "0s",
+      "p50_latency": "0s",
+      "p95_latency": "0s",
+      "p99_latency": "0s",
+      "total_data_mb": 0,
+      "avg_throughput_mb_s": 0,
+      "status_codes": null,
+      "transport_error_types": {
+        "deadline_exceeded": 50
+      }
+    },
+    {
+      "name": "search",
+      "url": "http://localhost:8080/api/bullish-harami",
+      "method": "GET",
+      "weight": 2,
+      "success_status": "200-399",
+      "total_requests": 13,
+      "success_requests": 13,
+      "failed_requests": 0,
+      "transport_errors": 0,
+      "http_failures": 0,
+      "success_rate": 100,
+      "error_rate": 0,
+      "requests_per_second": 0.2163671970339878,
+      "min_latency": "4.854367084s",
+      "max_latency": "14.003193541s",
+      "average_latency": "7.460490435s",
+      "p50_latency": "5.409383792s",
+      "p95_latency": "14.003193541s",
+      "p99_latency": "14.003193541s",
+      "total_data_mb": 0.04910755157470703,
+      "avg_throughput_mb_s": 0.000817327945186258,
+      "status_codes": {
+        "200": 13
+      },
+      "transport_error_types": null
+    }
+  ],
+  "concurrency": 50,
+  "duration": "1m0s",
+  "method": "GET",
+  "payload": "",
+  "headers": null,
+  "success_status": "200-399",
+  "rate_limit_rps": 200,
+  "ramp_duration": "",
+  "output_formats": [
+    "json",
+    "csv",
+    "html"
+  ],
+  "status_codes": {
+    "200": 13
+  },
+  "transport_error_types": {
+    "deadline_exceeded": 50
+  },
+  "total_requests": 63,
+  "failed_requests": 50,
+  "transport_errors": 50,
+  "http_failures": 0,
+  "success_requests": 13,
+  "success_rate": 20.634920634920633,
+  "error_rate": 79.36507936507937,
+  "requests_per_second": 1.0485487240877869,
+  "min_latency": "4.854367084s",
+  "max_latency": "14.003193541s",
+  "average_latency": "7.460490435s",
+  "p50_latency": "5.409383792s",
+  "p95_latency": "14.003193541s",
+  "p99_latency": "14.003193541s",
+  "total_data_mb": 0.04910755157470703,
+  "avg_throughput_mb_s": 0.000817327945186258,
+  "throughput_pct": 0.5242743620438934,
+  "actual_duration": "1m0.083044834s"
+}

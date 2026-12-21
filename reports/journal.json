@@ -1,0 +1,80 @@
+{
+  "start_time": "2026-12-05 14:24:32",
+  "url": "http://localhost:8080/",
+  "scenario_results": [
+    {
+      "name": "default",
+      "url": "http://localhost:8080/",
+      "method": "GET",
+      "weight": 1,
+      "success_status": "200-399",
+      "total_requests": 101413,
+      "success_requests": 101407,
+      "failed_requests": 6,
+      "transport_errors": 6,
+      "http_failures": 0,
+      "success_rate": 99.99408359874967,
+      "error_rate": 0.005916401250332798,
+      "requests_per_second": 6687.304019346352,
+      "min_latency": "31.292µs",
+      "max_latency": "1.1651975s",
+      "average_latency": "654.4µs",
+      "p50_latency": "139.792µs",
+      "p95_latency": "670.291µs",
+      "p99_latency": "2.069084ms",
+      "total_data_mb": 10570.61130619049,
+      "avg_throughput_mb_s": 697.0397431772619,
+      "status_codes": {
+        "200": 101407
+      },
+      "transport_error_types": {
+        "Get \"http://localhost:8080/\": dial tcp [::1]:8080: connect: connection refused": 1,
+        "deadline_exceeded": 5
+      },
+      "regression_result": "BASELINING",
+      "regression_message": "0/5 matching historical runs available"
+    }
+  ],
+  "regression_history": ".gostress/history.json",
+  "regression_fingerprint": "73bdc2eeaca3354cbbacc55b13384f7a6e633fbfdb182335af5dda8b47e7e71c",
+  "regression_min_runs": 5,
+  "regression_max_change_percent": 10,
+  "regression_status": "BASELINING",
+  "regression_message": "collecting matching runs; historical regression checks will activate when each scenario has enough samples",
+  "concurrency": 5,
+  "duration": "15s",
+  "method": "GET",
+  "payload": "",
+  "headers": null,
+  "success_status": "200-399",
+  "rate_limit_rps": 0,
+  "ramp_duration": "",
+  "output_formats": [
+    "json"
+  ],
+  "status_codes": {
+    "200": 101407
+  },
+  "transport_error_types": {
+    "Get \"http://localhost:8080/\": dial tcp [::1]:8080: connect: connection refused": 1,
+    "deadline_exceeded": 5
+  },
+  "total_requests": 101413,
+  "failed_requests": 6,
+  "transport_errors": 6,
+  "http_failures": 0,
+  "success_requests": 101407,
+  "success_rate": 99.99408359874967,
+  "error_rate": 0.005916401250332798,
+  "requests_per_second": 6687.304019346352,
+  "min_latency": "31.292µs",
+  "max_latency": "1.1651975s",
+  "average_latency": "654.4µs",
+  "p50_latency": "139.792µs",
+  "p95_latency": "670.291µs",
+  "p99_latency": "2.069084ms",
+  "total_data_mb": 10570.61130619049,
+  "avg_throughput_mb_s": 697.0397431772619,
+  "throughput_pct": 0,
+  "actual_duration": "15.165005166s"
+}
