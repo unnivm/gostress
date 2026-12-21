@@ -4,7 +4,7 @@
 [![Go Version](https://img.shields.io/badge/Go-1.22.5%2B-00ADD8?logo=go)](https://go.dev/dl/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Go Report Card](https://goreportcard.com/badge/unnivm/gostress)](https://goreportcard.com/report/unnivm/gostress)
-[![Codecov](https://codecov.io/gh/unnivm/gostress/branch/main/graph/badge.svg)](https://codecov.io/gh/unnivm/gostress)
+[![Test Coverage](https://codecov.io/gh/unnivm/gostress/branch/main/graph/badge.svg)](https://codecov.io/gh/unnivm/gostress)
 
 `gostress` is a lightweight HTTP stress-testing tool written in Go.
 
