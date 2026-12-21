@@ -69,6 +69,9 @@ type Config struct {
 	HasRuns                bool
 	RequiredPasses         int
 	HasRequiredPasses      bool
+	CapacityMax            int
+	CapacityStep           int
+	HasCapacityStep        bool
 }
 
 type Result struct {
@@ -389,6 +392,8 @@ func parseFlags() (Config, error) {
 	warmup := flag.String("warmup", "", "Warm up the target before measured runs (example: 5s)")
 	runs := flag.Int("runs", 1, "Number of measured runs (default 1)")
 	requiredPasses := flag.Int("required-passes", 0, "Passing runs required for the gate (default: majority of --runs)")
+	capacityMax := flag.Int("capacity-max", 0, "Find the highest passing concurrency up to this worker count (0 disables capacity search)")
+	capacityStep := flag.Int("capacity-step", 1, "Worker increment between capacity search levels")
 	flag.Parse()
 	provided := make(map[string]bool)
 	flag.Visit(func(f *flag.Flag) { provided[f.Name] = true })
@@ -425,6 +430,9 @@ func parseFlags() (Config, error) {
 		HasRuns:                provided["runs"],
 		RequiredPasses:         *requiredPasses,
 		HasRequiredPasses:      provided["required-passes"],
+		CapacityMax:            *capacityMax,
+		CapacityStep:           *capacityStep,
+		HasCapacityStep:        provided["capacity-step"],
 		HasWarmup:              provided["warmup"],
 	}
 	if provided["warmup"] {
@@ -464,6 +472,30 @@ func parseFlags() (Config, error) {
 
 func validateAndNormalizeConfig(cfg Config) (Config, error) {
 	thresholdsSet := hasConfiguredThresholds(cfg)
+	capacitySearch := cfg.CapacityMax > 0
+	if cfg.CapacityMax < 0 {
+		return Config{}, errors.New("--capacity-max must be 0 (disabled) or greater")
+	}
+	if cfg.HasCapacityStep && !capacitySearch {
+		return Config{}, errors.New("--capacity-step requires --capacity-max")
+	}
+	if capacitySearch {
+		if cfg.CapacityStep < 1 {
+			return Config{}, errors.New("--capacity-step must be at least 1")
+		}
+		if cfg.CapacityMax < cfg.Concurrency {
+			return Config{}, errors.New("--capacity-max must be greater than or equal to --c")
+		}
+		if !hasNonRegressionThresholds(cfg) {
+			return Config{}, errors.New("capacity search requires at least one SLO threshold: --max-p95, --max-error-rate, --min-rps, or scenario thresholds")
+		}
+		if cfg.RegressionHistory != "" {
+			return Config{}, errors.New("capacity search cannot be combined with --regression-history; workload fingerprints vary with concurrency")
+		}
+		if cfg.BrowserScript != "" || cfg.ServeWeb || cfg.FromReport != "" || cfg.LiveWebAddr != "" {
+			return Config{}, errors.New("capacity search only supports live HTTP load tests and cannot be combined with browser, dashboard, report, or live-web modes")
+		}
+	}
 	if cfg.RegressionHistory != "" {
 		if cfg.RegressionMinRuns < 3 {
 			return Config{}, errors.New("--regression-min-runs must be at least 3")
@@ -834,6 +866,9 @@ func parseOutputFormats(value string) ([]string, error) {
 }
 
 func runStressTest(cfg Config) error {
+	if cfg.CapacityMax > 0 {
+		return runCapacitySearch(cfg)
+	}
 	if cfg.Runs < 1 {
 		cfg.Runs = 1
 	}
@@ -950,6 +985,89 @@ func runStressTest(cfg Config) error {
 		stopLiveServer(liveServer)
 	}
 	return gateErr
+}
+
+func capacityLevels(start, maximum, step int) []int {
+	levels := make([]int, 0)
+	for current := start; ; {
+		levels = append(levels, current)
+		if current >= maximum {
+			break
+		}
+		if maximum-current <= step {
+			current = maximum
+		} else {
+			current += step
+		}
+	}
+	return levels
+}
+
+func runCapacitySearch(cfg Config) error {
+	if cfg.Runs < 1 {
+		cfg.Runs = 1
+	}
+	if cfg.RequiredPasses < 1 {
+		cfg.RequiredPasses = cfg.Runs/2 + 1
+	}
+	client := &http.Client{}
+	defer client.CloseIdleConnections()
+	levels := capacityLevels(cfg.Concurrency, cfg.CapacityMax, cfg.CapacityStep)
+	fmt.Printf("SLO capacity search: %d to %d workers, step %d; each level requires %d/%d passing run(s)\n", cfg.Concurrency, cfg.CapacityMax, cfg.CapacityStep, cfg.RequiredPasses, cfg.Runs)
+
+	lastPassing := 0
+	firstFailing := 0
+	for _, concurrency := range levels {
+		fmt.Printf("\nCapacity level: %d workers\n", concurrency)
+		passed := 0
+		for run := 1; run <= cfg.Runs; run++ {
+			runCfg := cfg
+			runCfg.Concurrency = concurrency
+			runCfg.CapacityMax = 0
+			runCfg.HasCapacityStep = false
+			runCfg.WarmupDuration = 0
+			runCfg.HasWarmup = false
+			runCfg.OutputPrefix = fmt.Sprintf("%s-capacity-c%d", cfg.OutputPrefix, concurrency)
+			if cfg.Runs > 1 {
+				runCfg.OutputPrefix += fmt.Sprintf("-run-%02d", run)
+				fmt.Printf("Run %d/%d at %d workers\n", run, cfg.Runs, concurrency)
+			}
+			if cfg.WarmupDuration > 0 {
+				warmupCfg := runCfg
+				warmupCfg.Duration = cfg.WarmupDuration
+				warmupCfg.RampDuration = 0
+				if _, _, _, err := runStressTestOnce(warmupCfg, false, "Capacity warm-up", client, nil); err != nil {
+					return fmt.Errorf("warm-up failed at %d workers: %w", concurrency, err)
+				}
+			}
+			summary, _, _, err := runStressTestOnce(runCfg, true, fmt.Sprintf("Capacity %d workers", concurrency), client, nil)
+			if err != nil {
+				return err
+			}
+			if thresholdErr := evaluateThresholds(runCfg, summary); thresholdErr != nil {
+				fmt.Printf("Capacity level %d: FAIL — %s\n", concurrency, thresholdErr)
+			} else {
+				passed++
+				fmt.Printf("Capacity level %d: PASS\n", concurrency)
+			}
+		}
+		if passed < cfg.RequiredPasses {
+			firstFailing = concurrency
+			break
+		}
+		lastPassing = concurrency
+	}
+
+	if lastPassing == 0 {
+		return fmt.Errorf("SLO capacity search found no passing level; targets failed at the starting concurrency of %d workers", cfg.Concurrency)
+	}
+	fmt.Printf("\nSLO capacity result: highest tested passing concurrency is %d workers\n", lastPassing)
+	if firstFailing > 0 {
+		fmt.Printf("The next tested level, %d workers, did not meet the required pass count.\n", firstFailing)
+	} else {
+		fmt.Printf("All tested levels passed through the configured maximum of %d workers.\n", cfg.CapacityMax)
+	}
+	return nil
 }
 
 func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.Client, regression *regressionSession) (Summary, *http.Server, string, error) {

@@ -1,0 +1,72 @@
+{
+  "start_time": "2026-12-21 22:55:48",
+  "url": "http://localhost:8080",
+  "scenario_results": [
+    {
+      "name": "default",
+      "url": "http://localhost:8080",
+      "method": "GET",
+      "weight": 1,
+      "success_status": "200-399",
+      "total_requests": 56193,
+      "success_requests": 38496,
+      "failed_requests": 17697,
+      "transport_errors": 8,
+      "http_failures": 17689,
+      "success_rate": 68.50675351022369,
+      "error_rate": 31.493246489776304,
+      "requests_per_second": 3723.112308429553,
+      "min_latency": "49.458µs",
+      "max_latency": "208.284375ms",
+      "average_latency": "3.088766ms",
+      "p50_latency": "557.084µs",
+      "p95_latency": "17.203041ms",
+      "p99_latency": "40.478584ms",
+      "total_data_mb": 4202.37544631958,
+      "avg_throughput_mb_s": 278.4317574935413,
+      "status_codes": {
+        "200": 38496,
+        "404": 17689
+      },
+      "transport_error_types": {
+        "deadline_exceeded": 8
+      }
+    }
+  ],
+  "concurrency": 10,
+  "duration": "15s",
+  "method": "GET",
+  "payload": "",
+  "headers": null,
+  "success_status": "200-399",
+  "rate_limit_rps": 0,
+  "ramp_duration": "",
+  "output_formats": [
+    "json"
+  ],
+  "status_codes": {
+    "200": 38496,
+    "404": 17689
+  },
+  "transport_error_types": {
+    "deadline_exceeded": 8
+  },
+  "total_requests": 56193,
+  "failed_requests": 17697,
+  "transport_errors": 8,
+  "http_failures": 17689,
+  "success_requests": 38496,
+  "success_rate": 68.50675351022369,
+  "error_rate": 31.493246489776304,
+  "requests_per_second": 3723.112308429553,
+  "min_latency": "49.458µs",
+  "max_latency": "208.284375ms",
+  "average_latency": "3.088766ms",
+  "p50_latency": "557.084µs",
+  "p95_latency": "17.203041ms",
+  "p99_latency": "40.478584ms",
+  "total_data_mb": 4202.37544631958,
+  "avg_throughput_mb_s": 278.4317574935413,
+  "throughput_pct": 0,
+  "actual_duration": "15.093017708s"
+}

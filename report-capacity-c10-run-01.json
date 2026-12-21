@@ -1,0 +1,70 @@
+{
+  "start_time": "2026-12-21 22:55:18",
+  "url": "http://localhost:8080",
+  "scenario_results": [
+    {
+      "name": "default",
+      "url": "http://localhost:8080",
+      "method": "GET",
+      "weight": 1,
+      "success_status": "200-399",
+      "total_requests": 88639,
+      "success_requests": 0,
+      "failed_requests": 88639,
+      "transport_errors": 8,
+      "http_failures": 88631,
+      "success_rate": 0,
+      "error_rate": 100,
+      "requests_per_second": 5889.73754050228,
+      "min_latency": "0s",
+      "max_latency": "0s",
+      "average_latency": "0s",
+      "p50_latency": "0s",
+      "p95_latency": "0s",
+      "p99_latency": "0s",
+      "total_data_mb": 7.100109100341797,
+      "avg_throughput_mb_s": 0.47177629609928984,
+      "status_codes": {
+        "404": 88631
+      },
+      "transport_error_types": {
+        "deadline_exceeded": 8
+      }
+    }
+  ],
+  "concurrency": 10,
+  "duration": "15s",
+  "method": "GET",
+  "payload": "",
+  "headers": null,
+  "success_status": "200-399",
+  "rate_limit_rps": 0,
+  "ramp_duration": "",
+  "output_formats": [
+    "json"
+  ],
+  "status_codes": {
+    "404": 88631
+  },
+  "transport_error_types": {
+    "deadline_exceeded": 8
+  },
+  "total_requests": 88639,
+  "failed_requests": 88639,
+  "transport_errors": 8,
+  "http_failures": 88631,
+  "success_requests": 0,
+  "success_rate": 0,
+  "error_rate": 100,
+  "requests_per_second": 5889.73754050228,
+  "min_latency": "0s",
+  "max_latency": "0s",
+  "average_latency": "0s",
+  "p50_latency": "0s",
+  "p95_latency": "0s",
+  "p99_latency": "0s",
+  "total_data_mb": 7.100109100341797,
+  "avg_throughput_mb_s": 0.47177629609928984,
+  "throughput_pct": 0,
+  "actual_duration": "15.049736833s"
+}
