@@ -1,12 +1,10 @@
 # gostress
 
-[![CI](https://github.com/unnivm/gostress/actions/workflows/ci.yml/badge.svg)](https://github.com/unnivm/gostress/actions/workflows/ci.yml)
-[![Build Health](https://img.shields.io/github/checks-status/unnivm/gostress/main)](https://github.com/unnivm/gostress/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/unnivm/gostress/branch/main/graph/badge.svg)](https://codecov.io/gh/unnivm/gostress)
-[![Go Version](https://img.shields.io/badge/go-1.22+-blue)](https://go.dev/dl/)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![CI](https://github.com/unnivm/gostress/actions/workflows/go.yml/badge.svg)](https://github.com/unnivm/gostress/actions/workflows/go.yml)
+[![Go Version](https://img.shields.io/badge/Go-1.22.5%2B-00ADD8?logo=go)](https://go.dev/dl/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Go Report Card](https://goreportcard.com/badge/unnivm/gostress)](https://goreportcard.com/report/unnivm/gostress)
-[![Go tests](https://github.com/unnivm/gostress/actions/workflows/go.yml/badge.svg)](https://github.com/unnivm/gostress/actions/workflows/go.yml)
+[![Codecov](https://codecov.io/gh/unnivm/gostress/branch/main/graph/badge.svg)](https://codecov.io/gh/unnivm/gostress)
 
 `gostress` is a lightweight HTTP stress-testing tool written in Go.
 
