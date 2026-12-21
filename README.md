@@ -62,12 +62,20 @@ go run . --url http://localhost:8080/api/health --d 60 --warmup 5s \
   --runs 3 --required-passes 2 --max-p95 300ms --max-error-rate 1
 ```
 
+Add a local noise-aware regression gate by keeping a history file between CI runs:
+
+```bash
+go run . --scenario-file examples/scenarios.json --c 50 --d 60 --rps 200 \
+  --regression-history .gostress/history.json --regression-min-runs 5 \
+  --regression-max-change 10 --output reports/mixed-workload
+```
+
 For a mixed workload, define named scenarios and relative weights in JSON:
 
 ```json
 {
   "scenarios": [
-    {"name": "browse", "url": "http://localhost:8080/api/products", "method": "GET", "weight": 7},
+    {"name": "browse", "url": "http://localhost:8080/api/products", "method": "GET", "weight": 7, "thresholds": {"max_p95": "300ms", "max_error_rate": 1}},
     {"name": "search", "url": "http://localhost:8080/api/search?q=go", "method": "GET", "weight": 2},
     {"name": "create-order", "url": "http://localhost:8080/api/orders", "method": "POST", "payload": "{\"sku\":\"demo\"}", "headers": {"Authorization": "Bearer token"}, "success_status": "200-299", "weight": 1}
   ]
@@ -79,10 +87,18 @@ go run . --scenario-file examples/scenarios.json --c 50 --d 60 \
   --rps 200 --formats json,csv,html --output reports/mixed-workload
 ```
 
+GoStress can also run a scripted Chromium journey against a web app. The example opens the local Breakout Journal, clicks its Retracement navigation, and checks that the page contains the expected text:
+
+```bash
+go run . --browser-script examples/browser-journey.json --output reports/breakout
+```
+
 ## Flags
 
 - `--url`: target URL for a single-endpoint test; required unless `--scenario-file` is used
 - `--scenario-file`: JSON file containing named, weighted request scenarios; replaces `--url`
+- `--browser-script`: run a JSON scripted browser journey as a standalone mode; requires Chrome or Chromium
+- `--browser-path`: explicit Chrome/Chromium executable path; auto-detected by default
 - `--c`: concurrency level, default `10`
 - `--d`: duration in seconds, default `10`
 - `--method`: `GET` or `POST`, default `GET`
@@ -101,6 +117,9 @@ go run . --scenario-file examples/scenarios.json --c 50 --d 60 \
 - `--max-p95`: mark a measured run failed if p95 latency exceeds this duration (for example `300ms`)
 - `--max-error-rate`: mark a measured run failed if its error rate exceeds this percentage (0–100)
 - `--min-rps`: mark a measured run failed if achieved requests per second is below this value
+- `--regression-history`: local JSON history file used for noise-aware per-scenario regression gates
+- `--regression-min-runs`: prior matching runs required before historical checks activate, default `5`
+- `--regression-max-change`: minimum relative p95 or RPS change to flag before accounting for normal variation, default `10` percent
 - `--warmup`: run a warm-up period before measured runs; it uses target concurrency and is excluded from reports and threshold evaluation (example `5s`)
 - `--runs`: number of measured runs, default `1`; with multiple runs, reports are written as `<prefix>-run-01`, `<prefix>-run-02`, and so on
 - `--required-passes`: number of measured runs that must meet all configured thresholds; default is a strict majority (2 of 3)
@@ -109,11 +128,15 @@ go run . --scenario-file examples/scenarios.json --c 50 --d 60 \
 
 - By default, HTTP `2xx` and `3xx` responses are treated as successful requests.
 - Each scenario requires a unique `name` and an absolute `url`. `method`, `payload`, `headers`, and `success_status` are optional and inherit the matching global CLI setting when omitted. Scenario-specific headers override global `--headers`; `weight` defaults to `1` and controls relative selection frequency.
+- A scenario may define `thresholds` with `max_p95` (Go duration, such as `300ms`), `max_error_rate` (percentage from 0 to 100), and/or `min_rps`. Only the specified limits are checked for that scenario. A configured scenario receiving no requests fails its gate. These gates combine with global `--max-p95`, `--max-error-rate`, and `--min-rps`; each measured run must pass every configured global and per-scenario gate to count as a passing run.
 - Scenario weights are relative: weights `7`, `2`, and `1` target roughly 70%, 20%, and 10% of requests over a sufficiently large run. Random selection means short runs may differ from those proportions. JSON, CSV, and HTML reports include final per-scenario request, success, latency, and failure metrics.
+- Browser journeys support `click`, `navigate` (same-origin only), `assert_visible`, `assert_text`, and bounded `wait` steps. They run headlessly in Chromium and write a `<prefix>-browser.json` report with step outcomes, page title, navigation timing, and first-paint metrics. Browser mode is separate from HTTP load generation.
 - You can override that with `--success-status`, for example `200-299,429` if `429` is acceptable for your test case.
 - The `--rps` limit is shared across all workers, so concurrency and request rate can be tuned independently.
 - Threshold flags are optional and can be combined. A measured run passes only when it meets every configured threshold. GoStress writes its report and exits with status `1` when the configured gate fails, which is useful for CI performance checks.
 - When using thresholds with repeated runs, each run is evaluated independently and the gate passes if the required number meet every threshold. The default is a strict majority; set `--required-passes` to choose a different count. `--warmup` runs once before measured runs and does not create a report. If `--live-web` is combined with repeated runs, the dashboard follows the final measured run.
+- `--regression-history` stores up to 50 recent samples per workload fingerprint. The fingerprint matches the endpoint scenarios, request settings, concurrency, duration, ramp, RPS cap, operating system, architecture, and CPU count; payloads and headers contribute only hashes and are not copied into the history file. Historical checks use the median and median absolute deviation (MAD) for each scenario's p95 latency, error rate, and RPS. The p95/RPS gate requires a change beyond both the configured percentage and 3 robust standard deviations; error rate also uses a 0.5 percentage-point minimum margin. The first `--regression-min-runs` matching runs report `BASELINING` and do not fail for missing history. Repeated runs from the current invocation are compared against the history that existed before that invocation, then added afterward.
+- Keep the history file between CI jobs (for example, in a CI cache or artifact); a fresh ephemeral file starts baseline collection again. GoStress prints the workload fingerprint so you can see when a changed workload or runner environment starts a separate baseline.
 - `--ramp` gradually increases concurrency from 1 to `--c` over the specified duration, useful for finding the exact breaking point under increasing load. Must be shorter than `--d`.
 - Output files are written as `<prefix>.json`, `<prefix>.csv`, and `<prefix>.html` depending on `--formats`.
 - The HTML report includes a narrative summary plus built-in charts for reliability, latency, status codes, and transport errors.

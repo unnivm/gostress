@@ -15,16 +15,28 @@ import (
 )
 
 type RequestScenario struct {
-	Name              string            `json:"name"`
-	URL               string            `json:"url"`
-	Method            string            `json:"method,omitempty"`
-	Payload           string            `json:"payload,omitempty"`
-	Headers           map[string]string `json:"headers,omitempty"`
-	SuccessStatusSpec string            `json:"success_status,omitempty"`
-	Weight            int               `json:"weight,omitempty"`
+	Name              string             `json:"name"`
+	URL               string             `json:"url"`
+	Method            string             `json:"method,omitempty"`
+	Payload           string             `json:"payload,omitempty"`
+	Headers           map[string]string  `json:"headers,omitempty"`
+	SuccessStatusSpec string             `json:"success_status,omitempty"`
+	Weight            int                `json:"weight,omitempty"`
+	Thresholds        ScenarioThresholds `json:"thresholds,omitempty"`
 
 	ParsedHeaders http.Header   `json:"-"`
 	SuccessStatus []statusRange `json:"-"`
+}
+
+type ScenarioThresholds struct {
+	MaxP95Latency     string   `json:"max_p95,omitempty"`
+	MaxErrorRate      *float64 `json:"max_error_rate,omitempty"`
+	MinRequestsPerSec *float64 `json:"min_rps,omitempty"`
+	maxP95Duration    time.Duration
+}
+
+func (t ScenarioThresholds) configured() bool {
+	return t.MaxP95Latency != "" || t.MaxErrorRate != nil || t.MinRequestsPerSec != nil
 }
 
 type scenarioFile struct {
@@ -61,6 +73,19 @@ type ScenarioSummary struct {
 	AvgThroughputMB     float64        `json:"avg_throughput_mb_s"`
 	StatusCodes         map[string]int `json:"status_codes"`
 	TransportErrorTypes map[string]int `json:"transport_error_types"`
+	GateResult          string         `json:"gate_result,omitempty"`
+	GateFailures        []string       `json:"gate_failures,omitempty"`
+	RegressionResult    string         `json:"regression_result,omitempty"`
+	RegressionMessage   string         `json:"regression_message,omitempty"`
+	RegressionFailures  []string       `json:"regression_failures,omitempty"`
+	BaselineRuns        int            `json:"baseline_runs,omitempty"`
+	BaselineP95MS       float64        `json:"baseline_p95_median_ms,omitempty"`
+	BaselineP95MADMS    float64        `json:"baseline_p95_mad_ms,omitempty"`
+	BaselineErrorRate   float64        `json:"baseline_error_rate_median,omitempty"`
+	BaselineErrorMAD    float64        `json:"baseline_error_rate_mad,omitempty"`
+	BaselineRPS         float64        `json:"baseline_rps_median,omitempty"`
+	BaselineRPSMAD      float64        `json:"baseline_rps_mad,omitempty"`
+	p95Duration         time.Duration
 }
 
 type scenarioAccumulator struct {
@@ -158,6 +183,18 @@ func loadScenarioFile(path string, cfg Config) ([]RequestScenario, error) {
 		s.SuccessStatus, err = parseStatusRanges(statusSpec)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", s.Name, err)
+		}
+		if s.Thresholds.MaxP95Latency != "" {
+			s.Thresholds.maxP95Duration, err = time.ParseDuration(s.Thresholds.MaxP95Latency)
+			if err != nil || s.Thresholds.maxP95Duration <= 0 {
+				return nil, fmt.Errorf("%s: thresholds.max_p95 must be a positive duration", s.Name)
+			}
+		}
+		if s.Thresholds.MaxErrorRate != nil && (*s.Thresholds.MaxErrorRate < 0 || *s.Thresholds.MaxErrorRate > 100) {
+			return nil, fmt.Errorf("%s: thresholds.max_error_rate must be between 0 and 100", s.Name)
+		}
+		if s.Thresholds.MinRequestsPerSec != nil && *s.Thresholds.MinRequestsPerSec < 0 {
+			return nil, fmt.Errorf("%s: thresholds.min_rps must be non-negative", s.Name)
 		}
 	}
 	return input.Scenarios, nil
@@ -286,6 +323,7 @@ func scenarioSummaries(scenarios []RequestScenario, accumulators map[string]*sce
 			AvgThroughputMB:     avgThroughput,
 			StatusCodes:         stringifyIntMap(a.statusCodes),
 			TransportErrorTypes: cloneStringMap(a.transportErrTypes),
+			p95Duration:         latency.P95,
 		})
 	}
 	return out

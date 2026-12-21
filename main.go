@@ -30,37 +30,45 @@ type statusRange struct {
 }
 
 type Config struct {
-	URL                  string
-	ScenarioFile         string
-	Scenarios            []RequestScenario
-	Concurrency          int
-	Duration             time.Duration
-	Method               string
-	Payload              string
-	Headers              string
-	SuccessStatusSpec    string
-	SuccessStatus        []statusRange
-	RequestsPerSecond    float64
-	OutputFormats        []string
-	OutputPrefix         string
-	FromReport           string
-	ServeWeb             bool
-	WebAddr              string
-	DashboardReport      string
-	RampDuration         time.Duration
-	LiveWebAddr          string
-	MaxP95Latency        time.Duration
-	HasMaxP95Latency     bool
-	MaxErrorRate         float64
-	HasMaxErrorRate      bool
-	MinRequestsPerSec    float64
-	HasMinRequestsPerSec bool
-	WarmupDuration       time.Duration
-	HasWarmup            bool
-	Runs                 int
-	HasRuns              bool
-	RequiredPasses       int
-	HasRequiredPasses    bool
+	URL                    string
+	BrowserScript          string
+	BrowserPath            string
+	RegressionHistory      string
+	RegressionFingerprint  string
+	RegressionMinRuns      int
+	RegressionMaxChange    float64
+	HasRegressionMinRuns   bool
+	HasRegressionMaxChange bool
+	ScenarioFile           string
+	Scenarios              []RequestScenario
+	Concurrency            int
+	Duration               time.Duration
+	Method                 string
+	Payload                string
+	Headers                string
+	SuccessStatusSpec      string
+	SuccessStatus          []statusRange
+	RequestsPerSecond      float64
+	OutputFormats          []string
+	OutputPrefix           string
+	FromReport             string
+	ServeWeb               bool
+	WebAddr                string
+	DashboardReport        string
+	RampDuration           time.Duration
+	LiveWebAddr            string
+	MaxP95Latency          time.Duration
+	HasMaxP95Latency       bool
+	MaxErrorRate           float64
+	HasMaxErrorRate        bool
+	MinRequestsPerSec      float64
+	HasMinRequestsPerSec   bool
+	WarmupDuration         time.Duration
+	HasWarmup              bool
+	Runs                   int
+	HasRuns                bool
+	RequiredPasses         int
+	HasRequiredPasses      bool
 }
 
 type Result struct {
@@ -97,42 +105,50 @@ type Summary struct {
 	StatusCodes         map[int]int
 	TransportErrorTypes map[string]int
 	ScenarioResults     []ScenarioSummary
+	RegressionStatus    string
+	RegressionMessage   string
 }
 
 type TestReport struct {
-	StartTime         string            `json:"start_time"`
-	URL               string            `json:"url"`
-	ScenarioFile      string            `json:"scenario_file,omitempty"`
-	ScenarioResults   []ScenarioSummary `json:"scenario_results,omitempty"`
-	Concurrency       int               `json:"concurrency"`
-	Duration          string            `json:"duration"`
-	Method            string            `json:"method"`
-	Payload           string            `json:"payload"`
-	Headers           []string          `json:"headers"`
-	SuccessStatusSpec string            `json:"success_status"`
-	RateLimitRPS      float64           `json:"rate_limit_rps"`
-	RampDuration      string            `json:"ramp_duration"`
-	OutputFormats     []string          `json:"output_formats"`
-	StatusCodes       map[string]int    `json:"status_codes"`
-	ErrorTypes        map[string]int    `json:"transport_error_types"`
-	TotalRequests     int               `json:"total_requests"`
-	FailedRequests    int               `json:"failed_requests"`
-	TransportErrors   int               `json:"transport_errors"`
-	HTTPFailures      int               `json:"http_failures"`
-	SuccessRequests   int               `json:"success_requests"`
-	SuccessRate       float64           `json:"success_rate"`
-	ErrorRate         float64           `json:"error_rate"`
-	RequestsPerSecond float64           `json:"requests_per_second"`
-	MinLatency        string            `json:"min_latency"`
-	MaxLatency        string            `json:"max_latency"`
-	AverageLatency    string            `json:"average_latency"`
-	P50Latency        string            `json:"p50_latency"`
-	P95Latency        string            `json:"p95_latency"`
-	P99Latency        string            `json:"p99_latency"`
-	TotalDataMB       float64           `json:"total_data_mb"`
-	AvgThroughputMB   float64           `json:"avg_throughput_mb_s"`
-	ThroughputPct     float64           `json:"throughput_pct"`
-	ActualDuration    string            `json:"actual_duration"`
+	StartTime             string            `json:"start_time"`
+	URL                   string            `json:"url"`
+	ScenarioFile          string            `json:"scenario_file,omitempty"`
+	ScenarioResults       []ScenarioSummary `json:"scenario_results,omitempty"`
+	RegressionHistory     string            `json:"regression_history,omitempty"`
+	RegressionFingerprint string            `json:"regression_fingerprint,omitempty"`
+	RegressionMinRuns     int               `json:"regression_min_runs,omitempty"`
+	RegressionMaxChange   float64           `json:"regression_max_change_percent,omitempty"`
+	RegressionStatus      string            `json:"regression_status,omitempty"`
+	RegressionMessage     string            `json:"regression_message,omitempty"`
+	Concurrency           int               `json:"concurrency"`
+	Duration              string            `json:"duration"`
+	Method                string            `json:"method"`
+	Payload               string            `json:"payload"`
+	Headers               []string          `json:"headers"`
+	SuccessStatusSpec     string            `json:"success_status"`
+	RateLimitRPS          float64           `json:"rate_limit_rps"`
+	RampDuration          string            `json:"ramp_duration"`
+	OutputFormats         []string          `json:"output_formats"`
+	StatusCodes           map[string]int    `json:"status_codes"`
+	ErrorTypes            map[string]int    `json:"transport_error_types"`
+	TotalRequests         int               `json:"total_requests"`
+	FailedRequests        int               `json:"failed_requests"`
+	TransportErrors       int               `json:"transport_errors"`
+	HTTPFailures          int               `json:"http_failures"`
+	SuccessRequests       int               `json:"success_requests"`
+	SuccessRate           float64           `json:"success_rate"`
+	ErrorRate             float64           `json:"error_rate"`
+	RequestsPerSecond     float64           `json:"requests_per_second"`
+	MinLatency            string            `json:"min_latency"`
+	MaxLatency            string            `json:"max_latency"`
+	AverageLatency        string            `json:"average_latency"`
+	P50Latency            string            `json:"p50_latency"`
+	P95Latency            string            `json:"p95_latency"`
+	P99Latency            string            `json:"p99_latency"`
+	TotalDataMB           float64           `json:"total_data_mb"`
+	AvgThroughputMB       float64           `json:"avg_throughput_mb_s"`
+	ThroughputPct         float64           `json:"throughput_pct"`
+	ActualDuration        string            `json:"actual_duration"`
 }
 
 type countEntry struct {
@@ -346,6 +362,11 @@ func (r *concurrencyRamp) StopAfter() {
 
 func parseFlags() (Config, error) {
 	urlFlag := flag.String("url", "", "Target URL to stress test (required)")
+	browserScript := flag.String("browser-script", "", "Run a scripted Chromium browser journey from a JSON file")
+	browserPath := flag.String("browser-path", "", "Path to Chrome/Chromium executable (auto-detected by default)")
+	regressionHistory := flag.String("regression-history", "", "Local JSON history file for noise-aware per-scenario regression gates")
+	regressionMinRuns := flag.Int("regression-min-runs", 5, "Prior matching runs required before regression checks activate")
+	regressionMaxChange := flag.Float64("regression-max-change", 10, "Minimum relative change in p95/RPS to flag as a regression (percent)")
 	concurrency := flag.Int("c", 10, "Number of concurrent workers (goroutines)")
 	duration := flag.Int("d", 10, "Duration of test in seconds")
 	method := flag.String("method", "GET", "HTTP method (GET or POST)")
@@ -373,31 +394,38 @@ func parseFlags() (Config, error) {
 	flag.Visit(func(f *flag.Flag) { provided[f.Name] = true })
 
 	cfg := Config{
-		URL:                  strings.TrimSpace(*urlFlag),
-		ScenarioFile:         strings.TrimSpace(*scenarioFile),
-		Concurrency:          *concurrency,
-		Duration:             time.Duration(*duration) * time.Second,
-		Method:               strings.ToUpper(strings.TrimSpace(*method)),
-		Payload:              *payload,
-		Headers:              strings.TrimSpace(*headers),
-		SuccessStatusSpec:    strings.TrimSpace(*successStatus),
-		RequestsPerSecond:    *rps,
-		RampDuration:         time.Duration(*ramp) * time.Second,
-		OutputPrefix:         strings.TrimSpace(*output),
-		FromReport:           strings.TrimSpace(*fromReport),
-		ServeWeb:             *serveWeb,
-		WebAddr:              strings.TrimSpace(*webAddr),
-		DashboardReport:      strings.TrimSpace(*dashboardReport),
-		LiveWebAddr:          strings.TrimSpace(*liveWeb),
-		MaxErrorRate:         *maxErrorRate,
-		HasMaxErrorRate:      provided["max-error-rate"],
-		MinRequestsPerSec:    *minRPS,
-		HasMinRequestsPerSec: provided["min-rps"],
-		Runs:                 *runs,
-		HasRuns:              provided["runs"],
-		RequiredPasses:       *requiredPasses,
-		HasRequiredPasses:    provided["required-passes"],
-		HasWarmup:            provided["warmup"],
+		URL:                    strings.TrimSpace(*urlFlag),
+		BrowserScript:          strings.TrimSpace(*browserScript),
+		BrowserPath:            strings.TrimSpace(*browserPath),
+		RegressionHistory:      strings.TrimSpace(*regressionHistory),
+		RegressionMinRuns:      *regressionMinRuns,
+		RegressionMaxChange:    *regressionMaxChange,
+		HasRegressionMinRuns:   provided["regression-min-runs"],
+		HasRegressionMaxChange: provided["regression-max-change"],
+		ScenarioFile:           strings.TrimSpace(*scenarioFile),
+		Concurrency:            *concurrency,
+		Duration:               time.Duration(*duration) * time.Second,
+		Method:                 strings.ToUpper(strings.TrimSpace(*method)),
+		Payload:                *payload,
+		Headers:                strings.TrimSpace(*headers),
+		SuccessStatusSpec:      strings.TrimSpace(*successStatus),
+		RequestsPerSecond:      *rps,
+		RampDuration:           time.Duration(*ramp) * time.Second,
+		OutputPrefix:           strings.TrimSpace(*output),
+		FromReport:             strings.TrimSpace(*fromReport),
+		ServeWeb:               *serveWeb,
+		WebAddr:                strings.TrimSpace(*webAddr),
+		DashboardReport:        strings.TrimSpace(*dashboardReport),
+		LiveWebAddr:            strings.TrimSpace(*liveWeb),
+		MaxErrorRate:           *maxErrorRate,
+		HasMaxErrorRate:        provided["max-error-rate"],
+		MinRequestsPerSec:      *minRPS,
+		HasMinRequestsPerSec:   provided["min-rps"],
+		Runs:                   *runs,
+		HasRuns:                provided["runs"],
+		RequiredPasses:         *requiredPasses,
+		HasRequiredPasses:      provided["required-passes"],
+		HasWarmup:              provided["warmup"],
 	}
 	if provided["warmup"] {
 		parsedDuration, parseErr := time.ParseDuration(strings.TrimSpace(*warmup))
@@ -435,7 +463,35 @@ func parseFlags() (Config, error) {
 }
 
 func validateAndNormalizeConfig(cfg Config) (Config, error) {
-	thresholdsSet := cfg.HasMaxP95Latency || cfg.HasMaxErrorRate || cfg.HasMinRequestsPerSec
+	thresholdsSet := hasConfiguredThresholds(cfg)
+	if cfg.RegressionHistory != "" {
+		if cfg.RegressionMinRuns < 3 {
+			return Config{}, errors.New("--regression-min-runs must be at least 3")
+		}
+		if math.IsNaN(cfg.RegressionMaxChange) || math.IsInf(cfg.RegressionMaxChange, 0) || cfg.RegressionMaxChange <= 0 || cfg.RegressionMaxChange > 1000 {
+			return Config{}, errors.New("--regression-max-change must be greater than 0 and no more than 1000 percent")
+		}
+	} else if cfg.HasRegressionMinRuns || cfg.HasRegressionMaxChange {
+		return Config{}, errors.New("--regression-min-runs and --regression-max-change require --regression-history")
+	}
+	if cfg.BrowserScript == "" && cfg.BrowserPath != "" {
+		return Config{}, errors.New("--browser-path requires --browser-script")
+	}
+	if cfg.BrowserScript != "" {
+		if cfg.URL != "" || cfg.ScenarioFile != "" || cfg.ServeWeb || cfg.FromReport != "" || cfg.LiveWebAddr != "" {
+			return Config{}, errors.New("--browser-script runs as a separate mode and cannot be combined with --url, --scenario-file, --serve-web, --from-report, or --live-web")
+		}
+		if thresholdsSet || cfg.RegressionHistory != "" || cfg.HasWarmup || cfg.Runs != 1 || cfg.HasRequiredPasses {
+			return Config{}, errors.New("browser journeys do not support load-test thresholds, warm-up, or repeated runs")
+		}
+		if cfg.OutputPrefix == "" {
+			return Config{}, errors.New("--output must not be empty")
+		}
+		if len(cfg.OutputFormats) != 1 || cfg.OutputFormats[0] != "json" {
+			return Config{}, errors.New("browser journeys currently support JSON reports only")
+		}
+		return cfg, nil
+	}
 	if cfg.ScenarioFile != "" && (cfg.ServeWeb || cfg.FromReport != "") {
 		return Config{}, errors.New("--scenario-file can only be used with a live stress test")
 	}
@@ -783,7 +839,18 @@ func runStressTest(cfg Config) error {
 	}
 	client := &http.Client{}
 	defer client.CloseIdleConnections()
-	thresholdsSet := cfg.HasMaxP95Latency || cfg.HasMaxErrorRate || cfg.HasMinRequestsPerSec
+	thresholdsSet := hasConfiguredThresholds(cfg)
+	var regression *regressionSession
+	if cfg.RegressionHistory != "" {
+		var err error
+		regression, err = newRegressionSession(cfg)
+		if err != nil {
+			return err
+		}
+		cfg.RegressionFingerprint = regression.fingerprint
+		fmt.Printf("Regression history: %s (%d prior matching runs, %d required)\n", cfg.RegressionHistory, len(regression.priorRuns), regression.minRuns)
+		fmt.Printf("Workload fingerprint: %s\n", regression.fingerprint[:12])
+	}
 	if thresholdsSet && cfg.RequiredPasses < 1 {
 		cfg.RequiredPasses = cfg.Runs/2 + 1
 	}
@@ -793,13 +860,14 @@ func runStressTest(cfg Config) error {
 		warmupCfg.Duration = cfg.WarmupDuration
 		warmupCfg.RampDuration = 0
 		warmupCfg.LiveWebAddr = ""
-		if _, _, _, err := runStressTestOnce(warmupCfg, false, "Warm-up", client); err != nil {
+		if _, _, _, err := runStressTestOnce(warmupCfg, false, "Warm-up", client, nil); err != nil {
 			return fmt.Errorf("warm-up failed: %w", err)
 		}
 		fmt.Println("Warm-up complete; starting measured runs.")
 	}
 
 	passedRuns := 0
+	regressionReadyRuns := 0
 	var liveServer *http.Server
 	var liveAddr string
 	for run := 1; run <= cfg.Runs; run++ {
@@ -818,7 +886,7 @@ func runStressTest(cfg Config) error {
 		if cfg.Runs > 1 {
 			phase = fmt.Sprintf("Run %d/%d", run, cfg.Runs)
 		}
-		summary, server, addr, err := runStressTestOnce(runCfg, true, phase, client)
+		summary, server, addr, err := runStressTestOnce(runCfg, true, phase, client, regression)
 		if server != nil {
 			liveServer, liveAddr = server, addr
 		}
@@ -826,25 +894,48 @@ func runStressTest(cfg Config) error {
 			stopLiveServer(liveServer)
 			return err
 		}
+		if regression != nil {
+			regression.record(summary)
+			if summary.RegressionStatus != "BASELINING" {
+				regressionReadyRuns++
+			}
+		}
 
 		if thresholdsSet {
 			if thresholdErr := evaluateThresholds(cfg, summary); thresholdErr != nil {
 				fmt.Printf("Run %d threshold result: FAIL — %s\n", run, thresholdErr)
 			} else {
 				passedRuns++
-				fmt.Printf("Run %d threshold result: PASS\n", run)
+				if summary.RegressionStatus == "BASELINING" {
+					fmt.Printf("Run %d threshold result: BASELINING — %s\n", run, summary.RegressionMessage)
+				} else {
+					fmt.Printf("Run %d threshold result: PASS\n", run)
+				}
 			}
 		}
 	}
+	if err := regression.save(); err != nil {
+		stopLiveServer(liveServer)
+		return err
+	}
 
 	var gateErr error
-	if thresholdsSet {
-		fmt.Printf("\nRepeatable gate: %d/%d runs passed; %d required\n", passedRuns, cfg.Runs, cfg.RequiredPasses)
+	if regression != nil && regressionReadyRuns == 0 && !hasNonRegressionThresholds(cfg) {
+		fmt.Printf("\nRegression gate: BASELINING — stored %d run(s); need %d prior matching runs before comparisons begin\n", cfg.Runs, regression.minRuns)
+	} else if thresholdsSet {
+		gateLabel := "Repeatable gate"
+		if regression != nil && !hasNonRegressionThresholds(cfg) {
+			gateLabel = "Historical regression gate"
+		}
+		fmt.Printf("\n%s: %d/%d runs passed; %d required\n", gateLabel, passedRuns, cfg.Runs, cfg.RequiredPasses)
 		if passedRuns < cfg.RequiredPasses {
-			gateErr = fmt.Errorf("repeatable threshold gate failed: %d of %d runs passed; %d required", passedRuns, cfg.Runs, cfg.RequiredPasses)
+			gateErr = fmt.Errorf("%s failed: %d of %d runs passed; %d required", strings.ToLower(gateLabel), passedRuns, cfg.Runs, cfg.RequiredPasses)
 			fmt.Println("Threshold result: FAIL")
 		} else {
 			fmt.Println("Threshold result: PASS")
+		}
+		if regression != nil && regressionReadyRuns < cfg.Runs {
+			fmt.Printf("Historical regression checks are still baselining for %d/%d run(s).\n", cfg.Runs-regressionReadyRuns, cfg.Runs)
 		}
 	} else if cfg.Runs > 1 {
 		fmt.Printf("\nCompleted %d measured runs. Per-run reports use the -run-NN suffix.\n", cfg.Runs)
@@ -861,7 +952,7 @@ func runStressTest(cfg Config) error {
 	return gateErr
 }
 
-func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.Client) (Summary, *http.Server, string, error) {
+func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.Client, regression *regressionSession) (Summary, *http.Server, string, error) {
 	limiter, err := newRateLimiter(cfg.RequestsPerSecond)
 	if err != nil {
 		return Summary{}, nil, "", err
@@ -986,6 +1077,10 @@ func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.C
 		summary.LatencyStats = ComputeLatencyStats(latencies)
 	}
 	summary.ScenarioResults = scenarioSummaries(selector.scenarios, scenarioAccumulators, elapsed)
+	applyScenarioThresholds(cfg, &summary)
+	if regression != nil {
+		regression.apply(&summary)
+	}
 
 	if live != nil {
 		live.finish()
@@ -1014,10 +1109,75 @@ func evaluateThresholds(cfg Config, summary Summary) error {
 	if cfg.HasMinRequestsPerSec && summary.RequestsPerSecond < cfg.MinRequestsPerSec {
 		failures = append(failures, fmt.Sprintf("request rate %.2f RPS is below minimum %.2f RPS", summary.RequestsPerSecond, cfg.MinRequestsPerSec))
 	}
+	for _, scenario := range summary.ScenarioResults {
+		for _, failure := range scenario.GateFailures {
+			failures = append(failures, fmt.Sprintf("scenario %q: %s", scenario.Name, failure))
+		}
+		for _, failure := range scenario.RegressionFailures {
+			failures = append(failures, fmt.Sprintf("scenario %q regression: %s", scenario.Name, failure))
+		}
+	}
 	if len(failures) == 0 {
 		return nil
 	}
 	return errors.New(strings.Join(failures, "; "))
+}
+
+func hasConfiguredThresholds(cfg Config) bool {
+	if hasNonRegressionThresholds(cfg) || cfg.RegressionHistory != "" {
+		return true
+	}
+	return false
+}
+
+func hasNonRegressionThresholds(cfg Config) bool {
+	if cfg.HasMaxP95Latency || cfg.HasMaxErrorRate || cfg.HasMinRequestsPerSec {
+		return true
+	}
+	for _, scenario := range cfg.Scenarios {
+		if scenario.Thresholds.configured() {
+			return true
+		}
+	}
+	return false
+}
+
+func applyScenarioThresholds(cfg Config, summary *Summary) {
+	thresholds := make(map[string]ScenarioThresholds, len(cfg.Scenarios))
+	for _, scenario := range cfg.Scenarios {
+		if scenario.Thresholds.configured() {
+			thresholds[scenario.Name] = scenario.Thresholds
+		}
+	}
+	for i := range summary.ScenarioResults {
+		result := &summary.ScenarioResults[i]
+		limit, ok := thresholds[result.Name]
+		if !ok {
+			continue
+		}
+		var failures []string
+		if result.TotalRequests == 0 {
+			failures = append(failures, "no requests were recorded")
+		}
+		if limit.MaxP95Latency != "" {
+			if result.SuccessRequests == 0 {
+				failures = append(failures, "p95 latency unavailable (no successful requests)")
+			} else if result.p95Duration > limit.maxP95Duration {
+				failures = append(failures, fmt.Sprintf("p95 latency %s exceeds maximum %s", result.P95Latency, limit.MaxP95Latency))
+			}
+		}
+		if limit.MaxErrorRate != nil && result.ErrorRate > *limit.MaxErrorRate {
+			failures = append(failures, fmt.Sprintf("error rate %.2f%% exceeds maximum %.2f%%", result.ErrorRate, *limit.MaxErrorRate))
+		}
+		if limit.MinRequestsPerSec != nil && result.RequestsPerSecond < *limit.MinRequestsPerSec {
+			failures = append(failures, fmt.Sprintf("request rate %.2f RPS is below minimum %.2f RPS", result.RequestsPerSecond, *limit.MinRequestsPerSec))
+		}
+		result.GateFailures = failures
+		result.GateResult = "PASS"
+		if len(failures) > 0 {
+			result.GateResult = "FAIL"
+		}
+	}
 }
 
 func showProgress(start time.Time, duration time.Duration, done <-chan struct{}, phase string, currentConcurrency func() int) {
@@ -1115,14 +1275,14 @@ func printAndSaveReport(cfg Config, startTime time.Time, summary Summary) error 
 	fmt.Printf("Average Throughput:     %9.2f MB/s\n", summary.AvgThroughputMB)
 	fmt.Printf("Actual Duration:        %s\n", formatDuration(summary.ActualDuration))
 	fmt.Println()
-	if cfg.ScenarioFile != "" {
+	if len(summary.ScenarioResults) > 0 && (cfg.ScenarioFile != "" || cfg.RegressionHistory != "") {
 		fmt.Println("5. Scenario Statistics")
 		fmt.Println("----------------------")
-		fmt.Printf("%-20s %-6s %9s %9s %9s %12s %12s %10s %10s\n", "Scenario", "Method", "Requests", "Success", "RPS", "Avg Latency", "p95 Latency", "HTTP Fail", "Transport")
+		fmt.Printf("%-20s %-6s %9s %9s %9s %12s %12s %10s %10s %8s %12s\n", "Scenario", "Method", "Requests", "Success", "RPS", "Avg Latency", "p95 Latency", "HTTP Fail", "Transport", "Gate", "Regression")
 		for _, scenario := range summary.ScenarioResults {
-			fmt.Printf("%-20s %-6s %9d %8.2f%% %9.2f %12s %12s %10d %10d\n",
+			fmt.Printf("%-20s %-6s %9d %8.2f%% %9.2f %12s %12s %10d %10d %8s %12s\n",
 				safeDisplayValue(scenario.Name), scenario.Method, scenario.TotalRequests, scenario.SuccessRate,
-				scenario.RequestsPerSecond, scenario.AverageLatency, scenario.P95Latency, scenario.HTTPFailures, scenario.TransportErrors)
+				scenario.RequestsPerSecond, scenario.AverageLatency, scenario.P95Latency, scenario.HTTPFailures, scenario.TransportErrors, scenario.GateResult, scenario.RegressionResult)
 		}
 		fmt.Println()
 	}
@@ -1138,40 +1298,50 @@ func printAndSaveReport(cfg Config, startTime time.Time, summary Summary) error 
 }
 
 func buildReport(cfg Config, startTime time.Time, headersList []string, summary Summary) TestReport {
+	regressionMinRuns, regressionMaxChange := 0, 0.0
+	if cfg.RegressionHistory != "" {
+		regressionMinRuns, regressionMaxChange = cfg.RegressionMinRuns, cfg.RegressionMaxChange
+	}
 	return TestReport{
-		StartTime:         startTime.Format("2006-01-02 15:04:05"),
-		URL:               cfg.URL,
-		ScenarioFile:      cfg.ScenarioFile,
-		ScenarioResults:   append([]ScenarioSummary(nil), summary.ScenarioResults...),
-		Concurrency:       cfg.Concurrency,
-		Duration:          cfg.Duration.String(),
-		Method:            cfg.Method,
-		Payload:           cfg.Payload,
-		Headers:           headersList,
-		SuccessStatusSpec: cfg.SuccessStatusSpec,
-		RateLimitRPS:      cfg.RequestsPerSecond,
-		RampDuration:      formatRampDuration(cfg.RampDuration, cfg.Concurrency),
-		OutputFormats:     append([]string(nil), cfg.OutputFormats...),
-		StatusCodes:       stringifyIntMap(summary.StatusCodes),
-		ErrorTypes:        cloneStringMap(summary.TransportErrorTypes),
-		TotalRequests:     summary.TotalRequests,
-		FailedRequests:    summary.FailedRequests,
-		TransportErrors:   summary.TransportErrors,
-		HTTPFailures:      summary.HTTPFailures,
-		SuccessRequests:   summary.SuccessRequests,
-		SuccessRate:       summary.SuccessRate,
-		ErrorRate:         summary.ErrorRate,
-		RequestsPerSecond: summary.RequestsPerSecond,
-		MinLatency:        formatDuration(summary.LatencyStats.Min),
-		MaxLatency:        formatDuration(summary.LatencyStats.Max),
-		AverageLatency:    formatDuration(summary.LatencyStats.Avg),
-		P50Latency:        formatDuration(summary.LatencyStats.P50),
-		P95Latency:        formatDuration(summary.LatencyStats.P95),
-		P99Latency:        formatDuration(summary.LatencyStats.P99),
-		TotalDataMB:       summary.TotalDataMB,
-		AvgThroughputMB:   summary.AvgThroughputMB,
-		ThroughputPct:     computeThroughputPct(summary.RequestsPerSecond, cfg.RequestsPerSecond),
-		ActualDuration:    formatDuration(summary.ActualDuration),
+		StartTime:             startTime.Format("2006-01-02 15:04:05"),
+		URL:                   cfg.URL,
+		ScenarioFile:          cfg.ScenarioFile,
+		ScenarioResults:       append([]ScenarioSummary(nil), summary.ScenarioResults...),
+		RegressionHistory:     cfg.RegressionHistory,
+		RegressionFingerprint: cfg.RegressionFingerprint,
+		RegressionMinRuns:     regressionMinRuns,
+		RegressionMaxChange:   regressionMaxChange,
+		RegressionStatus:      summary.RegressionStatus,
+		RegressionMessage:     summary.RegressionMessage,
+		Concurrency:           cfg.Concurrency,
+		Duration:              cfg.Duration.String(),
+		Method:                cfg.Method,
+		Payload:               cfg.Payload,
+		Headers:               headersList,
+		SuccessStatusSpec:     cfg.SuccessStatusSpec,
+		RateLimitRPS:          cfg.RequestsPerSecond,
+		RampDuration:          formatRampDuration(cfg.RampDuration, cfg.Concurrency),
+		OutputFormats:         append([]string(nil), cfg.OutputFormats...),
+		StatusCodes:           stringifyIntMap(summary.StatusCodes),
+		ErrorTypes:            cloneStringMap(summary.TransportErrorTypes),
+		TotalRequests:         summary.TotalRequests,
+		FailedRequests:        summary.FailedRequests,
+		TransportErrors:       summary.TransportErrors,
+		HTTPFailures:          summary.HTTPFailures,
+		SuccessRequests:       summary.SuccessRequests,
+		SuccessRate:           summary.SuccessRate,
+		ErrorRate:             summary.ErrorRate,
+		RequestsPerSecond:     summary.RequestsPerSecond,
+		MinLatency:            formatDuration(summary.LatencyStats.Min),
+		MaxLatency:            formatDuration(summary.LatencyStats.Max),
+		AverageLatency:        formatDuration(summary.LatencyStats.Avg),
+		P50Latency:            formatDuration(summary.LatencyStats.P50),
+		P95Latency:            formatDuration(summary.LatencyStats.P95),
+		P99Latency:            formatDuration(summary.LatencyStats.P99),
+		TotalDataMB:           summary.TotalDataMB,
+		AvgThroughputMB:       summary.AvgThroughputMB,
+		ThroughputPct:         computeThroughputPct(summary.RequestsPerSecond, cfg.RequestsPerSecond),
+		ActualDuration:        formatDuration(summary.ActualDuration),
 	}
 }
 
@@ -1225,6 +1395,12 @@ func renderCSVReport(report TestReport) ([]byte, error) {
 		{"start_time", report.StartTime},
 		{"url", report.URL},
 		{"scenario_file", report.ScenarioFile},
+		{"regression_history", report.RegressionHistory},
+		{"regression_fingerprint", report.RegressionFingerprint},
+		{"regression_min_runs", fmt.Sprintf("%d", report.RegressionMinRuns)},
+		{"regression_max_change_percent", fmt.Sprintf("%.2f", report.RegressionMaxChange)},
+		{"regression_status", report.RegressionStatus},
+		{"regression_message", report.RegressionMessage},
 		{"concurrency", fmt.Sprintf("%d", report.Concurrency)},
 		{"duration", report.Duration},
 		{"method", report.Method},
@@ -1274,6 +1450,15 @@ func renderCSVReport(report TestReport) ([]byte, error) {
 			[]string{prefix + "p95_latency", scenario.P95Latency},
 			[]string{prefix + "http_failures", fmt.Sprintf("%d", scenario.HTTPFailures)},
 			[]string{prefix + "transport_errors", fmt.Sprintf("%d", scenario.TransportErrors)},
+			[]string{prefix + "regression_result", scenario.RegressionResult},
+			[]string{prefix + "regression_message", scenario.RegressionMessage},
+			[]string{prefix + "baseline_runs", fmt.Sprintf("%d", scenario.BaselineRuns)},
+			[]string{prefix + "baseline_p95_median_ms", fmt.Sprintf("%.2f", scenario.BaselineP95MS)},
+			[]string{prefix + "baseline_p95_mad_ms", fmt.Sprintf("%.2f", scenario.BaselineP95MADMS)},
+			[]string{prefix + "baseline_error_rate_median", fmt.Sprintf("%.2f", scenario.BaselineErrorRate)},
+			[]string{prefix + "baseline_error_rate_mad", fmt.Sprintf("%.2f", scenario.BaselineErrorMAD)},
+			[]string{prefix + "baseline_rps_median", fmt.Sprintf("%.2f", scenario.BaselineRPS)},
+			[]string{prefix + "baseline_rps_mad", fmt.Sprintf("%.2f", scenario.BaselineRPSMAD)},
 		)
 	}
 
@@ -1849,7 +2034,7 @@ func renderHTMLReport(report TestReport) ([]byte, error) {
           <span class="tag">Setup</span>
         </div>
         <div class="config-grid">
-          {{if .Report.ScenarioResults}}
+          {{if .Report.ScenarioFile}}
           <div class="config-row"><span class="key">Scenario file</span><span class="val">{{.Report.ScenarioFile}}</span></div>
           {{else}}
           <div class="config-row"><span class="key">Success statuses</span><span class="val">{{.Report.SuccessStatusSpec}}</span></div>
@@ -1861,6 +2046,12 @@ func renderHTMLReport(report TestReport) ([]byte, error) {
           <div class="config-row"><span class="key">Concurrency</span><span class="val">{{.Report.Concurrency}}</span></div>
           <div class="config-row"><span class="key">Ramp</span><span class="val">{{defaultText .Report.RampDuration "(none)"}}</span></div>
           <div class="config-row"><span class="key">Duration</span><span class="val">{{.Report.Duration}}</span></div>
+          {{if .Report.RegressionHistory}}
+          <div class="config-row"><span class="key">Regression history</span><span class="val">{{.Report.RegressionHistory}}</span></div>
+          <div class="config-row"><span class="key">Workload fingerprint</span><span class="val">{{.Report.RegressionFingerprint}}</span></div>
+          <div class="config-row"><span class="key">Historical gate</span><span class="val">{{.Report.RegressionStatus}} — {{.Report.RegressionMessage}}</span></div>
+          <div class="config-row"><span class="key">Baseline policy</span><span class="val">{{.Report.RegressionMinRuns}} prior runs; {{printf "%.1f" .Report.RegressionMaxChange}}% minimum change</span></div>
+          {{end}}
         </div>
       </div>
     </div>
@@ -1872,14 +2063,14 @@ func renderHTMLReport(report TestReport) ([]byte, error) {
         <span class="tag">Weighted workload</span>
       </div>
       <div style="overflow-x:auto;">
-        <table style="width:100%;min-width:900px;border-collapse:collapse;font-size:13px;">
+        <table style="width:100%;min-width:1100px;border-collapse:collapse;font-size:13px;">
           <thead><tr style="color:var(--muted);text-align:left;border-bottom:1px solid var(--border);">
-            <th style="padding:10px;">Scenario / URL</th><th style="padding:10px;">Method</th><th style="padding:10px;">Weight</th><th style="padding:10px;">Requests</th><th style="padding:10px;">Success</th><th style="padding:10px;">RPS</th><th style="padding:10px;">Average</th><th style="padding:10px;">p95</th><th style="padding:10px;">HTTP fails</th><th style="padding:10px;">Transport</th>
+            <th style="padding:10px;">Scenario / URL</th><th style="padding:10px;">Method</th><th style="padding:10px;">Weight</th><th style="padding:10px;">Requests</th><th style="padding:10px;">Success</th><th style="padding:10px;">RPS</th><th style="padding:10px;">Average</th><th style="padding:10px;">p95</th><th style="padding:10px;">HTTP fails</th><th style="padding:10px;">Transport</th><th style="padding:10px;">Gate</th><th style="padding:10px;">Historical regression</th>
           </tr></thead>
           <tbody>{{range .Report.ScenarioResults}}
             <tr style="border-bottom:1px solid var(--border);">
               <td style="padding:10px;max-width:280px;word-break:break-word;"><strong>{{.Name}}</strong><br><span style="color:var(--muted);">{{.URL}}</span><br><span style="color:var(--muted);font-size:11px;">Success: {{.SuccessStatusSpec}}</span></td>
-              <td style="padding:10px;">{{.Method}}</td><td style="padding:10px;">{{.Weight}}</td><td style="padding:10px;">{{.TotalRequests}}</td><td style="padding:10px;">{{printf "%.2f%%" .SuccessRate}}</td><td style="padding:10px;">{{printf "%.2f" .RequestsPerSecond}}</td><td style="padding:10px;">{{.AverageLatency}}</td><td style="padding:10px;">{{.P95Latency}}</td><td style="padding:10px;">{{.HTTPFailures}}</td><td style="padding:10px;">{{.TransportErrors}}</td>
+              <td style="padding:10px;">{{.Method}}</td><td style="padding:10px;">{{.Weight}}</td><td style="padding:10px;">{{.TotalRequests}}</td><td style="padding:10px;">{{printf "%.2f%%" .SuccessRate}}</td><td style="padding:10px;">{{printf "%.2f" .RequestsPerSecond}}</td><td style="padding:10px;">{{.AverageLatency}}</td><td style="padding:10px;">{{.P95Latency}}</td><td style="padding:10px;">{{.HTTPFailures}}</td><td style="padding:10px;">{{.TransportErrors}}</td><td style="padding:10px;">{{.GateResult}}{{if .GateFailures}}<br><span style="color:var(--red);">{{range $i, $failure := .GateFailures}}{{if $i}}; {{end}}{{$failure}}{{end}}</span>{{end}}</td><td style="padding:10px;">{{.RegressionResult}}{{if .RegressionMessage}}<br><span style="color:var(--muted);font-size:11px;">{{.RegressionMessage}}</span>{{end}}{{if gt .BaselineRuns 0}}<br><span style="color:var(--muted);font-size:11px;">Baseline medians: p95 {{printf "%.2fms" .BaselineP95MS}} ± MAD {{printf "%.2fms" .BaselineP95MADMS}}; errors {{printf "%.2f%%" .BaselineErrorRate}}; RPS {{printf "%.2f" .BaselineRPS}} ({{.BaselineRuns}} runs)</span>{{end}}</td>
             </tr>{{end}}
           </tbody>
         </table>
@@ -2332,6 +2523,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		flag.Usage()
 		os.Exit(2)
+	}
+	if cfg.BrowserScript != "" {
+		fmt.Printf("%s Begin browser journey\n", time.Now().Format("2006-01-02 15:04:05"))
+		if err := runBrowserTest(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	if cfg.FromReport != "" {

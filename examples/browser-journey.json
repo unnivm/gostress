@@ -1,0 +1,19 @@
+{
+  "name": "Breakout Journal: open Retracement",
+  "start_url": "http://localhost:8080/",
+  "steps": [
+    {
+      "action": "assert_text",
+      "text": "Breakout Journal"
+    },
+    {
+      "action": "click",
+      "selector": "#retracementNav"
+    },
+    {
+      "action": "assert_text",
+      "selector": "body",
+      "text": "Retracement"
+    }
+  ]
+}

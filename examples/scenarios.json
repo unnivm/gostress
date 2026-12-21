@@ -1,0 +1,26 @@
+{
+  "scenarios": [
+    {
+      "name": "browse",
+      "url": "http://localhost:8080/api/daily-ema-scan",
+      "method": "GET",
+      "weight": 7,
+      "thresholds": {
+        "max_p95": "300ms",
+        "max_error_rate": 1
+      }
+    },
+    {
+      "name": "search",
+      "url": "http://localhost:8080/api/bullish-harami",
+      "method": "GET",
+      "weight": 2,
+      "thresholds": {
+        "max_p95": "500ms",
+        "max_error_rate": 2
+      }
+    }
+    
+   ]  
+  
+}
