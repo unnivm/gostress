@@ -1043,38 +1043,9 @@ func runCapacitySearch(cfg Config) error {
 	lastPassing := 0
 	firstFailing := 0
 	for _, concurrency := range levels {
-		fmt.Printf("\nCapacity level: %d workers\n", concurrency)
-		passed := 0
-		for run := 1; run <= cfg.Runs; run++ {
-			runCfg := cfg
-			runCfg.Concurrency = concurrency
-			runCfg.CapacityMax = 0
-			runCfg.HasCapacityStep = false
-			runCfg.WarmupDuration = 0
-			runCfg.HasWarmup = false
-			runCfg.OutputPrefix = fmt.Sprintf("%s-capacity-c%d", cfg.OutputPrefix, concurrency)
-			if cfg.Runs > 1 {
-				runCfg.OutputPrefix += fmt.Sprintf("-run-%02d", run)
-				fmt.Printf("Run %d/%d at %d workers\n", run, cfg.Runs, concurrency)
-			}
-			if cfg.WarmupDuration > 0 {
-				warmupCfg := runCfg
-				warmupCfg.Duration = cfg.WarmupDuration
-				warmupCfg.RampDuration = 0
-				if _, _, _, err := runStressTestOnce(warmupCfg, false, "Capacity warm-up", client, nil); err != nil {
-					return fmt.Errorf("warm-up failed at %d workers: %w", concurrency, err)
-				}
-			}
-			summary, _, _, err := runStressTestOnce(runCfg, true, fmt.Sprintf("Capacity %d workers", concurrency), client, nil)
-			if err != nil {
-				return err
-			}
-			if thresholdErr := evaluateThresholds(runCfg, summary); thresholdErr != nil {
-				fmt.Printf("Capacity level %d: FAIL — %s\n", concurrency, thresholdErr)
-			} else {
-				passed++
-				fmt.Printf("Capacity level %d: PASS\n", concurrency)
-			}
+		passed, err := runCapacityLevel(cfg, client, concurrency)
+		if err != nil {
+			return err
 		}
 		if passed < cfg.RequiredPasses {
 			firstFailing = concurrency
@@ -1086,13 +1057,67 @@ func runCapacitySearch(cfg Config) error {
 	if lastPassing == 0 {
 		return fmt.Errorf("SLO capacity search found no passing level; targets failed at the starting concurrency of %d workers", cfg.Concurrency)
 	}
-	fmt.Printf("\nSLO capacity result: highest tested passing concurrency is %d workers\n", lastPassing)
+	if firstFailing > lastPassing+1 {
+		fmt.Printf("\nRefining capacity boundary between %d passing and %d failing workers\n", lastPassing, firstFailing)
+		lower, upper := lastPassing, firstFailing
+		for upper-lower > 1 {
+			midpoint := lower + (upper-lower)/2
+			passed, err := runCapacityLevel(cfg, client, midpoint)
+			if err != nil {
+				return err
+			}
+			if passed >= cfg.RequiredPasses {
+				lower = midpoint
+			} else {
+				upper = midpoint
+			}
+		}
+		lastPassing, firstFailing = lower, upper
+	}
+	fmt.Printf("\nSLO capacity result: highest passing concurrency found is %d workers\n", lastPassing)
 	if firstFailing > 0 {
-		fmt.Printf("The next tested level, %d workers, did not meet the required pass count.\n", firstFailing)
+		fmt.Printf("At %d workers, fewer than %d/%d runs passed the SLO gates.\n", firstFailing, cfg.RequiredPasses, cfg.Runs)
 	} else {
 		fmt.Printf("All tested levels passed through the configured maximum of %d workers.\n", cfg.CapacityMax)
 	}
 	return nil
+}
+
+func runCapacityLevel(cfg Config, client *http.Client, concurrency int) (int, error) {
+	fmt.Printf("\nCapacity level: %d workers\n", concurrency)
+	passed := 0
+	for run := 1; run <= cfg.Runs; run++ {
+		runCfg := cfg
+		runCfg.Concurrency = concurrency
+		runCfg.CapacityMax = 0
+		runCfg.HasCapacityStep = false
+		runCfg.WarmupDuration = 0
+		runCfg.HasWarmup = false
+		runCfg.OutputPrefix = fmt.Sprintf("%s-capacity-c%d", cfg.OutputPrefix, concurrency)
+		if cfg.Runs > 1 {
+			runCfg.OutputPrefix += fmt.Sprintf("-run-%02d", run)
+			fmt.Printf("Run %d/%d at %d workers\n", run, cfg.Runs, concurrency)
+		}
+		if cfg.WarmupDuration > 0 {
+			warmupCfg := runCfg
+			warmupCfg.Duration = cfg.WarmupDuration
+			warmupCfg.RampDuration = 0
+			if _, _, _, err := runStressTestOnce(warmupCfg, false, "Capacity warm-up", client, nil); err != nil {
+				return passed, fmt.Errorf("warm-up failed at %d workers: %w", concurrency, err)
+			}
+		}
+		summary, _, _, err := runStressTestOnce(runCfg, true, fmt.Sprintf("Capacity %d workers", concurrency), client, nil)
+		if err != nil {
+			return passed, err
+		}
+		if thresholdErr := evaluateThresholds(runCfg, summary); thresholdErr != nil {
+			fmt.Printf("Capacity level %d: FAIL — %s\n", concurrency, thresholdErr)
+		} else {
+			passed++
+			fmt.Printf("Capacity level %d: PASS\n", concurrency)
+		}
+	}
+	return passed, nil
 }
 
 func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.Client, regression *regressionSession) (Summary, *http.Server, string, error) {
