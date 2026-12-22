@@ -72,6 +72,10 @@ type Config struct {
 	CapacityMax            int
 	CapacityStep           int
 	HasCapacityStep        bool
+	AWSSigV4               bool
+	AWSRegion              string
+	AWSService             string
+	sigV4                  *sigV4Auth
 }
 
 type Result struct {
@@ -394,6 +398,9 @@ func parseFlags() (Config, error) {
 	requiredPasses := flag.Int("required-passes", 0, "Passing runs required for the gate (default: majority of --runs)")
 	capacityMax := flag.Int("capacity-max", 0, "Find the highest passing concurrency up to this worker count (0 disables capacity search)")
 	capacityStep := flag.Int("capacity-step", 1, "Worker increment between capacity search levels")
+	awsSigV4 := flag.Bool("aws-sigv4", false, "Sign HTTP requests with AWS Signature Version 4 using the AWS credential chain")
+	awsRegion := flag.String("aws-region", "", "AWS signing region (defaults to the AWS SDK region configuration)")
+	awsService := flag.String("aws-service", "lambda", "AWS SigV4 service name (lambda for Function URLs, execute-api for API Gateway)")
 	flag.Parse()
 	provided := make(map[string]bool)
 	flag.Visit(func(f *flag.Flag) { provided[f.Name] = true })
@@ -433,6 +440,9 @@ func parseFlags() (Config, error) {
 		CapacityMax:            *capacityMax,
 		CapacityStep:           *capacityStep,
 		HasCapacityStep:        provided["capacity-step"],
+		AWSSigV4:               *awsSigV4,
+		AWSRegion:              strings.TrimSpace(*awsRegion),
+		AWSService:             strings.TrimSpace(*awsService),
 		HasWarmup:              provided["warmup"],
 	}
 	if provided["warmup"] {
@@ -735,6 +745,12 @@ func newRequest(cfg Config, headers http.Header, deadline time.Time) (*http.Requ
 	if cfg.Method == http.MethodPost && cfg.Payload != "" && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if cfg.sigV4 != nil {
+		if err := cfg.sigV4.sign(req, []byte(cfg.Payload)); err != nil {
+			cancel()
+			return nil, nil, fmt.Errorf("sign AWS request with SigV4: %w", err)
+		}
+	}
 
 	return req, cancel, nil
 }
@@ -866,6 +882,15 @@ func parseOutputFormats(value string) ([]string, error) {
 }
 
 func runStressTest(cfg Config) error {
+	if cfg.AWSSigV4 {
+		auth, err := newSigV4Auth(cfg.AWSRegion, cfg.AWSService)
+		if err != nil {
+			return fmt.Errorf("configure AWS SigV4: %w", err)
+		}
+		cfg.sigV4 = auth
+		cfg.AWSRegion = auth.region
+		cfg.AWSService = auth.service
+	}
 	if cfg.CapacityMax > 0 {
 		return runCapacitySearch(cfg)
 	}

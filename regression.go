@@ -61,6 +61,9 @@ type workloadFingerprint struct {
 	Duration    string                `json:"duration"`
 	Ramp        string                `json:"ramp"`
 	RPS         float64               `json:"rps"`
+	AWSSigV4    bool                  `json:"aws_sigv4"`
+	AWSRegion   string                `json:"aws_region,omitempty"`
+	AWSService  string                `json:"aws_service,omitempty"`
 	GOOS        string                `json:"goos"`
 	GOARCH      string                `json:"goarch"`
 	CPUCount    int                   `json:"cpu_count"`
@@ -120,6 +123,9 @@ func makeWorkloadFingerprint(cfg Config) (string, error) {
 		Duration:    cfg.Duration.String(),
 		Ramp:        cfg.RampDuration.String(),
 		RPS:         cfg.RequestsPerSecond,
+		AWSSigV4:    cfg.AWSSigV4,
+		AWSRegion:   cfg.AWSRegion,
+		AWSService:  cfg.AWSService,
 		GOOS:        runtime.GOOS,
 		GOARCH:      runtime.GOARCH,
 		CPUCount:    runtime.NumCPU(),

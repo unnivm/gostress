@@ -103,6 +103,9 @@ go run . --browser-script examples/browser-journey.json --output reports/breakou
 - `--method`: `GET` or `POST`, default `GET`
 - `--payload`: request body for `POST`
 - `--headers`: comma-separated `key:value` pairs
+- `--aws-sigv4`: sign each request with AWS Signature Version 4 using the AWS SDK credential chain
+- `--aws-region`: signing region; defaults to the region resolved from AWS SDK configuration, such as `AWS_REGION` or the selected profile
+- `--aws-service`: SigV4 service name, default `lambda` for Lambda Function URLs; use `execute-api` for API Gateway
 - `--success-status`: comma-separated successful status codes or ranges, default `200-399`
 - `--rps`: global requests-per-second cap across all workers, default `0` for unlimited
 - `--ramp`: ramp-up duration in seconds from 1 to `--c` concurrent workers, default `0` (no ramp)
@@ -124,6 +127,17 @@ go run . --browser-script examples/browser-journey.json --output reports/breakou
 - `--required-passes`: number of measured runs that must meet all configured thresholds; default is a strict majority (2 of 3)
 - `--capacity-max`: automatically find the highest passing worker concurrency from `--c` through this maximum; requires at least one SLO threshold
 - `--capacity-step`: worker increment between capacity levels, default `1`; the configured maximum is always tested, even when the step does not divide the range evenly
+
+For an IAM-protected Lambda Function URL, configure AWS credentials using the normal AWS SDK credential chain (for example, an AWS profile, environment credentials, or an attached role), then enable SigV4:
+
+```bash
+go run . \
+  --url 'https://example.lambda-url.us-east-1.on.aws/' \
+  --aws-sigv4 --aws-region us-east-1 \
+  --c 20 --d 30 --formats json
+```
+
+For API Gateway, pass `--aws-service execute-api`. GoStress retrieves credentials from the AWS SDK default chain, signs every HTTP request including its payload, and does not write credentials to reports or history files. `Authorization`, `X-Amz-Date`, `X-Amz-Security-Token`, and `X-Amz-Content-Sha256` are reserved for the signer and cannot be supplied as custom headers.
 
 ## Notes
 
