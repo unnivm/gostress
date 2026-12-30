@@ -522,7 +522,7 @@ func validateAndNormalizeConfig(cfg Config) (Config, error) {
 		}
 		return cfg, nil
 	}
-	if cfg.AccessLogBaseURL != "" || cfg.AccessLogOutput != "scenario-profile.json" || cfg.AccessLogKeepIDs {
+	if cfg.AccessLogBaseURL != "" || (cfg.AccessLogOutput != "" && cfg.AccessLogOutput != "scenario-profile.json") || cfg.AccessLogKeepIDs {
 		return Config{}, errors.New("access-log options require --from-access-log")
 	}
 	capacitySearch := cfg.CapacityMax > 0
