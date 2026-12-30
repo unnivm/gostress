@@ -96,12 +96,17 @@ go run . --browser-script examples/browser-journey.json --output reports/breakou
 
 - `--url`: target URL for a single-endpoint test; required unless `--scenario-file` is used
 - `--scenario-file`: JSON file containing named, weighted request scenarios; replaces `--url`
+- `--from-access-log`: generate a weighted scenario file from NGINX/ALB-style request lines or JSON access-log records
+- `--access-log-base-url`: target origin/prefix used for generated scenario URLs
+- `--access-log-output`: generated scenario JSON path, default `scenario-profile.json`
+- `--access-log-keep-ids`: keep numeric and UUID path segments instead of normalizing them to `:id`
+- `--access-log-run`: immediately run a load test with the generated scenario profile
 - `--browser-script`: run a JSON scripted browser journey as a standalone mode; requires Chrome or Chromium
 - `--browser-path`: explicit Chrome/Chromium executable path; auto-detected by default
 - `--c`: concurrency level, default `10`
 - `--d`: duration in seconds, default `10`
-- `--method`: `GET` or `POST`, default `GET`
-- `--payload`: request body for `POST`
+- `--method`: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, or `OPTIONS`, default `GET`
+- `--payload`: request body for methods that support a body (`POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`)
 - `--headers`: comma-separated `key:value` pairs
 - `--aws-sigv4`: sign each request with AWS Signature Version 4 using the AWS SDK credential chain
 - `--aws-region`: signing region; defaults to the region resolved from AWS SDK configuration, such as `AWS_REGION` or the selected profile
@@ -128,6 +133,17 @@ go run . --browser-script examples/browser-journey.json --output reports/breakou
 - `--capacity-max`: automatically find the highest passing worker concurrency from `--c` through this maximum; requires at least one SLO threshold
 - `--capacity-step`: worker increment between capacity levels, default `1`; the configured maximum is always tested, even when the step does not divide the range evenly
 - Each measured run records Go process CPU utilization, peak heap, peak goroutine count, and GC CPU time. Reports warn when average generator CPU reaches 90% of Go processor capacity, since the load generator may be limiting the result.
+
+Generate a weighted profile and run it in one invocation:
+
+```bash
+go run . --from-access-log nginx-access.log \
+  --access-log-base-url https://shop.example.com \
+  --access-log-output scenarios-from-traffic.json \
+  --access-log-run --c 20 --d 30 --max-p95 300ms
+```
+
+The importer supports NGINX/ALB-style quoted HTTP request lines and JSON records with method plus path/URL fields. It counts method/path pairs and converts their relative frequencies to scenario weights. Query strings are always removed; numeric and UUID path segments become `:id` by default to avoid embedding user-specific values or creating one scenario per resource. `--access-log-keep-ids` disables path-ID normalization. The generated profile matches endpoint mix, not exact request order, user sessions, or original timing. GoStress supports GET, HEAD, POST, PUT, PATCH, DELETE, and OPTIONS in generated scenarios; request bodies must still be supplied separately for body-bearing methods. Without `--access-log-run`, GoStress only writes the generated profile and exits.
 
 For an IAM-protected Lambda Function URL, configure AWS credentials using the normal AWS SDK credential chain (for example, an AWS profile, environment credentials, or an attached role), then enable SigV4:
 

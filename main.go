@@ -76,6 +76,11 @@ type Config struct {
 	AWSRegion              string
 	AWSService             string
 	sigV4                  *sigV4Auth
+	AccessLogPath          string
+	AccessLogBaseURL       string
+	AccessLogOutput        string
+	AccessLogKeepIDs       bool
+	AccessLogRun           bool
 }
 
 type Result struct {
@@ -378,7 +383,7 @@ func parseFlags() (Config, error) {
 	regressionMaxChange := flag.Float64("regression-max-change", 10, "Minimum relative change in p95/RPS to flag as a regression (percent)")
 	concurrency := flag.Int("c", 10, "Number of concurrent workers (goroutines)")
 	duration := flag.Int("d", 10, "Duration of test in seconds")
-	method := flag.String("method", "GET", "HTTP method (GET or POST)")
+	method := flag.String("method", "GET", "HTTP method (GET, HEAD, POST, PUT, PATCH, DELETE, or OPTIONS)")
 	payload := flag.String("payload", "", "Request payload for POST requests")
 	headers := flag.String("headers", "", "Custom headers in key:value format, separated by commas")
 	successStatus := flag.String("success-status", "200-399", "Comma-separated successful status codes/ranges (example: 200-299,304)")
@@ -403,6 +408,11 @@ func parseFlags() (Config, error) {
 	awsSigV4 := flag.Bool("aws-sigv4", false, "Sign HTTP requests with AWS Signature Version 4 using the AWS credential chain")
 	awsRegion := flag.String("aws-region", "", "AWS signing region (defaults to the AWS SDK region configuration)")
 	awsService := flag.String("aws-service", "lambda", "AWS SigV4 service name (lambda for Function URLs, execute-api for API Gateway)")
+	accessLogPath := flag.String("from-access-log", "", "Generate a weighted scenario file from an NGINX/ALB-style or JSON access log")
+	accessLogBaseURL := flag.String("access-log-base-url", "", "Base URL to use for generated access-log scenarios")
+	accessLogOutput := flag.String("access-log-output", "scenario-profile.json", "Output scenario JSON path for --from-access-log")
+	accessLogKeepIDs := flag.Bool("access-log-keep-ids", false, "Keep numeric and UUID path segments instead of normalizing them to :id")
+	accessLogRun := flag.Bool("access-log-run", false, "Run the generated scenario profile immediately after importing the access log")
 	flag.Parse()
 	provided := make(map[string]bool)
 	flag.Visit(func(f *flag.Flag) { provided[f.Name] = true })
@@ -445,6 +455,11 @@ func parseFlags() (Config, error) {
 		AWSSigV4:               *awsSigV4,
 		AWSRegion:              strings.TrimSpace(*awsRegion),
 		AWSService:             strings.TrimSpace(*awsService),
+		AccessLogPath:          strings.TrimSpace(*accessLogPath),
+		AccessLogBaseURL:       strings.TrimSpace(*accessLogBaseURL),
+		AccessLogOutput:        strings.TrimSpace(*accessLogOutput),
+		AccessLogKeepIDs:       *accessLogKeepIDs,
+		AccessLogRun:           *accessLogRun,
 		HasWarmup:              provided["warmup"],
 	}
 	if provided["warmup"] {
@@ -484,6 +499,32 @@ func parseFlags() (Config, error) {
 
 func validateAndNormalizeConfig(cfg Config) (Config, error) {
 	thresholdsSet := hasConfiguredThresholds(cfg)
+	accessLogMode := cfg.AccessLogPath != ""
+	if cfg.AccessLogRun && !accessLogMode {
+		return Config{}, errors.New("--access-log-run requires --from-access-log")
+	}
+	if accessLogMode {
+		if cfg.AccessLogBaseURL == "" {
+			return Config{}, errors.New("--access-log-base-url is required with --from-access-log")
+		}
+		baseURL, err := url.ParseRequestURI(cfg.AccessLogBaseURL)
+		if err != nil || baseURL.Host == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") {
+			return Config{}, fmt.Errorf("invalid --access-log-base-url %q", cfg.AccessLogBaseURL)
+		}
+		if cfg.AccessLogOutput == "" {
+			return Config{}, errors.New("--access-log-output must not be empty")
+		}
+		if cfg.URL != "" || cfg.ScenarioFile != "" || cfg.BrowserScript != "" || cfg.ServeWeb || cfg.FromReport != "" {
+			return Config{}, errors.New("--from-access-log cannot be combined with --url, --scenario-file, browser, dashboard, or report modes")
+		}
+		if !cfg.AccessLogRun && (cfg.LiveWebAddr != "" || cfg.AWSSigV4 || cfg.CapacityMax > 0 || cfg.RegressionHistory != "" || thresholdsSet || cfg.HasWarmup || cfg.HasRuns || cfg.HasRequiredPasses) {
+			return Config{}, errors.New("load-test, capacity, regression, and threshold options with --from-access-log require --access-log-run")
+		}
+		return cfg, nil
+	}
+	if cfg.AccessLogBaseURL != "" || cfg.AccessLogOutput != "scenario-profile.json" || cfg.AccessLogKeepIDs {
+		return Config{}, errors.New("access-log options require --from-access-log")
+	}
 	capacitySearch := cfg.CapacityMax > 0
 	if cfg.CapacityMax < 0 {
 		return Config{}, errors.New("--capacity-max must be 0 (disabled) or greater")
@@ -625,18 +666,16 @@ func validateAndNormalizeConfig(cfg Config) (Config, error) {
 		return Config{}, errors.New("--d must be greater than 0")
 	}
 
-	switch cfg.Method {
-	case http.MethodGet, http.MethodPost:
-	default:
-		return Config{}, fmt.Errorf("--method must be GET or POST, got %q", cfg.Method)
+	if !supportedHTTPMethod(cfg.Method) {
+		return Config{}, fmt.Errorf("unsupported --method %q (supported: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS)", cfg.Method)
 	}
 
 	if _, err := parseHeaders(cfg.Headers); err != nil {
 		return Config{}, err
 	}
 
-	if cfg.Method == http.MethodGet && cfg.Payload != "" {
-		return Config{}, errors.New("--payload is only supported with --method POST")
+	if !methodSupportsRequestBody(cfg.Method) && cfg.Payload != "" {
+		return Config{}, errors.New("--payload is not supported with GET or HEAD")
 	}
 
 	successRanges, err := parseStatusRanges(cfg.SuccessStatusSpec)
@@ -728,7 +767,7 @@ func newRequest(cfg Config, headers http.Header, deadline time.Time) (*http.Requ
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 
 	var body io.Reader
-	if cfg.Method == http.MethodPost && cfg.Payload != "" {
+	if methodSupportsRequestBody(cfg.Method) && cfg.Payload != "" {
 		body = bytes.NewBufferString(cfg.Payload)
 	}
 
@@ -744,7 +783,7 @@ func newRequest(cfg Config, headers http.Header, deadline time.Time) (*http.Requ
 		}
 	}
 
-	if cfg.Method == http.MethodPost && cfg.Payload != "" && req.Header.Get("Content-Type") == "" {
+	if methodSupportsRequestBody(cfg.Method) && cfg.Payload != "" && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if cfg.sigV4 != nil {
@@ -2807,6 +2846,35 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		flag.Usage()
 		os.Exit(2)
+	}
+	if cfg.AccessLogPath != "" {
+		if err := generateScenarioProfileFromAccessLog(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		if !cfg.AccessLogRun {
+			return
+		}
+		cfg.ScenarioFile = cfg.AccessLogOutput
+		cfg.AccessLogPath = ""
+		cfg.AccessLogBaseURL = ""
+		cfg.AccessLogOutput = ""
+		cfg.AccessLogKeepIDs = false
+		cfg.AccessLogRun = false
+		cfg.Scenarios, err = loadScenarioFile(cfg.ScenarioFile, cfg)
+		if err == nil {
+			cfg, err = validateAndNormalizeConfig(cfg)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Generated scenario profile is not valid for running: %v\n", err)
+			os.Exit(2)
+		}
+		fmt.Printf("\nRunning generated traffic profile from %s\n", cfg.ScenarioFile)
+		if err := runStressTest(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if cfg.BrowserScript != "" {
 		fmt.Printf("%s Begin browser journey\n", time.Now().Format("2006-01-02 15:04:05"))
