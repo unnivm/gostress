@@ -109,6 +109,7 @@ type Summary struct {
 	TotalDataMB         float64
 	AvgThroughputMB     float64
 	ActualDuration      time.Duration
+	GeneratorHealth     GeneratorHealth
 	StatusCodes         map[int]int
 	TransportErrorTypes map[string]int
 	ScenarioResults     []ScenarioSummary
@@ -156,6 +157,7 @@ type TestReport struct {
 	AvgThroughputMB       float64           `json:"avg_throughput_mb_s"`
 	ThroughputPct         float64           `json:"throughput_pct"`
 	ActualDuration        string            `json:"actual_duration"`
+	GeneratorHealth       GeneratorHealth   `json:"generator_health"`
 }
 
 type countEntry struct {
@@ -1167,6 +1169,7 @@ func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.C
 			return ramp.CurrentLimit()
 		})
 	}
+	generatorMonitor := startGeneratorHealthMonitor()
 
 	go func() {
 		spawned := 0
@@ -1234,6 +1237,7 @@ func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.C
 	}
 
 	elapsed := time.Since(startTime)
+	summary.GeneratorHealth = generatorMonitor.finish()
 	summary.ActualDuration = elapsed
 	summary.TotalDataMB, summary.AvgThroughputMB = ComputeThroughput(totalBytes, elapsed)
 	summary.SuccessRate, summary.ErrorRate = computeRates(summary.SuccessRequests, summary.FailedRequests, summary.TotalRequests)
@@ -1443,6 +1447,16 @@ func printAndSaveReport(cfg Config, startTime time.Time, summary Summary) error 
 	fmt.Printf("Average Throughput:     %9.2f MB/s\n", summary.AvgThroughputMB)
 	fmt.Printf("Actual Duration:        %s\n", formatDuration(summary.ActualDuration))
 	fmt.Println()
+	fmt.Println("5. Load Generator Health")
+	fmt.Println("------------------------")
+	fmt.Printf("Go Process CPU:         %.1f%% average, %.1f%% peak of %d processor(s)\n", summary.GeneratorHealth.AverageCPUPercent, summary.GeneratorHealth.PeakCPUPercent, summary.GeneratorHealth.LogicalProcessors)
+	fmt.Printf("Peak Heap:              %s\n", formatMemoryBytes(summary.GeneratorHealth.PeakHeapBytes))
+	fmt.Printf("Peak Goroutines:        %d\n", summary.GeneratorHealth.PeakGoroutines)
+	fmt.Printf("GC CPU:                 %.1f%% of processor capacity\n", summary.GeneratorHealth.GCCPUPercent)
+	if summary.GeneratorHealth.CPUSaturated {
+		fmt.Printf("Generator Warning:      %s\n", summary.GeneratorHealth.Warning)
+	}
+	fmt.Println()
 	if len(summary.ScenarioResults) > 0 && (cfg.ScenarioFile != "" || cfg.RegressionHistory != "") {
 		fmt.Println("5. Scenario Statistics")
 		fmt.Println("----------------------")
@@ -1510,6 +1524,7 @@ func buildReport(cfg Config, startTime time.Time, headersList []string, summary 
 		AvgThroughputMB:       summary.AvgThroughputMB,
 		ThroughputPct:         computeThroughputPct(summary.RequestsPerSecond, cfg.RequestsPerSecond),
 		ActualDuration:        formatDuration(summary.ActualDuration),
+		GeneratorHealth:       summary.GeneratorHealth,
 	}
 }
 
@@ -1595,6 +1610,14 @@ func renderCSVReport(report TestReport) ([]byte, error) {
 		{"avg_throughput_mb_s", fmt.Sprintf("%.2f", report.AvgThroughputMB)},
 		{"throughput_pct", fmt.Sprintf("%.2f", report.ThroughputPct)},
 		{"actual_duration", report.ActualDuration},
+		{"generator_logical_processors", fmt.Sprintf("%d", report.GeneratorHealth.LogicalProcessors)},
+		{"generator_average_cpu_percent", fmt.Sprintf("%.2f", report.GeneratorHealth.AverageCPUPercent)},
+		{"generator_peak_cpu_percent", fmt.Sprintf("%.2f", report.GeneratorHealth.PeakCPUPercent)},
+		{"generator_gc_cpu_percent", fmt.Sprintf("%.2f", report.GeneratorHealth.GCCPUPercent)},
+		{"generator_peak_heap_bytes", fmt.Sprintf("%d", report.GeneratorHealth.PeakHeapBytes)},
+		{"generator_peak_goroutines", fmt.Sprintf("%d", report.GeneratorHealth.PeakGoroutines)},
+		{"generator_cpu_saturated", fmt.Sprintf("%t", report.GeneratorHealth.CPUSaturated)},
+		{"generator_warning", report.GeneratorHealth.Warning},
 	}
 
 	for _, entry := range formatStringMapEntries("status_code", report.StatusCodes) {
@@ -2341,6 +2364,26 @@ func renderHTMLReport(report TestReport) ([]byte, error) {
     </div>
 
     <div class="section-title" style="margin-top:8px;">
+      <h2>Load Generator Health</h2>
+      {{if .Report.GeneratorHealth.CPUSaturated}}<span class="tag" style="color:var(--red);">CPU saturation warning</span>{{else}}<span class="tag">Go process</span>{{end}}
+    </div>
+    <div class="card" style="margin-bottom:24px;">
+      <div class="grid-2">
+        <div class="note-card">
+          <h3>CPU utilization</h3>
+          <div style="font-size:26px;font-weight:700;color:{{if .Report.GeneratorHealth.CPUSaturated}}var(--red){{else}}var(--cyan){{end}};">{{printf "%.1f%%" .Report.GeneratorHealth.AverageCPUPercent}}</div>
+          <p>Peak {{printf "%.1f%%" .Report.GeneratorHealth.PeakCPUPercent}} · {{.Report.GeneratorHealth.LogicalProcessors}} Go processor(s)</p>
+        </div>
+        <div class="note-card">
+          <h3>Memory and scheduler</h3>
+          <div style="font-size:26px;font-weight:700;color:var(--cyan);">{{formatMemory .Report.GeneratorHealth.PeakHeapBytes}}</div>
+          <p>Peak heap · {{.Report.GeneratorHealth.PeakGoroutines}} peak goroutines · {{printf "%.1f%%" .Report.GeneratorHealth.GCCPUPercent}} GC CPU</p>
+        </div>
+      </div>
+      {{if .Report.GeneratorHealth.Warning}}<p style="color:var(--red);margin:12px 0 0;">{{.Report.GeneratorHealth.Warning}}</p>{{else}}<p style="color:var(--muted);margin:12px 0 0;">CPU stayed below the saturation warning threshold during this run.</p>{{end}}
+    </div>
+
+    <div class="section-title" style="margin-top:8px;">
       <h2>Analysis & Insights</h2>
       <span class="tag">Narrative</span>
     </div>
@@ -2435,11 +2478,12 @@ func renderHTMLReport(report TestReport) ([]byte, error) {
 </html>`
 
 	tmpl, err := template.New("report").Funcs(template.FuncMap{
-		"join":        strings.Join,
-		"defaultText": defaultText,
-		"formatRate":  formatRateLimit,
-		"sub":         func(a, b float64) float64 { return a - b },
-		"add":         func(a, b float64) float64 { return a + b },
+		"join":         strings.Join,
+		"defaultText":  defaultText,
+		"formatRate":   formatRateLimit,
+		"formatMemory": formatMemoryBytes,
+		"sub":          func(a, b float64) float64 { return a - b },
+		"add":          func(a, b float64) float64 { return a + b },
 		"minf": func(a, b float64) float64 {
 			if a < b {
 				return a

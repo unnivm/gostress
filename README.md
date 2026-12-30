@@ -127,6 +127,7 @@ go run . --browser-script examples/browser-journey.json --output reports/breakou
 - `--required-passes`: number of measured runs that must meet all configured thresholds; default is a strict majority (2 of 3)
 - `--capacity-max`: automatically find the highest passing worker concurrency from `--c` through this maximum; requires at least one SLO threshold
 - `--capacity-step`: worker increment between capacity levels, default `1`; the configured maximum is always tested, even when the step does not divide the range evenly
+- Each measured run records Go process CPU utilization, peak heap, peak goroutine count, and GC CPU time. Reports warn when average generator CPU reaches 90% of Go processor capacity, since the load generator may be limiting the result.
 
 For an IAM-protected Lambda Function URL, configure AWS credentials using the normal AWS SDK credential chain (for example, an AWS profile, environment credentials, or an attached role), then enable SigV4:
 
