@@ -101,6 +101,19 @@ type scenarioAccumulator struct {
 	transportErrTypes map[string]int
 }
 
+func supportedHTTPMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
+}
+
+func methodSupportsRequestBody(method string) bool {
+	return method != http.MethodGet && method != http.MethodHead
+}
+
 func loadScenarioFile(path string, cfg Config) ([]RequestScenario, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -151,14 +164,14 @@ func loadScenarioFile(path string, cfg Config) ([]RequestScenario, error) {
 		if s.Method == "" {
 			s.Method = cfg.Method
 		}
-		if s.Method != http.MethodGet && s.Method != http.MethodPost {
-			return nil, fmt.Errorf("%s: method must be GET or POST, got %q", s.Name, s.Method)
+		if !supportedHTTPMethod(s.Method) {
+			return nil, fmt.Errorf("%s: unsupported method %q (supported: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS)", s.Name, s.Method)
 		}
 		if s.Payload == "" {
 			s.Payload = cfg.Payload
 		}
-		if s.Method == http.MethodGet && s.Payload != "" {
-			return nil, fmt.Errorf("%s: payload is only supported with POST", s.Name)
+		if !methodSupportsRequestBody(s.Method) && s.Payload != "" {
+			return nil, fmt.Errorf("%s: payload is not supported with GET or HEAD", s.Name)
 		}
 		if s.Weight == 0 {
 			s.Weight = 1

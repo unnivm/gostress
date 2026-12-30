@@ -37,7 +37,7 @@ func TestValidateAndNormalizeConfigRejectsInvalidValues(t *testing.T) {
 		},
 		{
 			name: "bad method",
-			cfg:  Config{URL: "http://example.com", Concurrency: 1, Duration: time.Second, Method: "PUT", SuccessStatusSpec: "200-399", OutputFormats: []string{"json"}, OutputPrefix: "report"},
+			cfg:  Config{URL: "http://example.com", Concurrency: 1, Duration: time.Second, Method: "TRACE", SuccessStatusSpec: "200-399", OutputFormats: []string{"json"}, OutputPrefix: "report"},
 		},
 		{
 			name: "payload with get",
