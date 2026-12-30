@@ -1040,16 +1040,18 @@ func runCapacitySearch(cfg Config) error {
 	client := &http.Client{}
 	defer client.CloseIdleConnections()
 	levels := capacityLevels(cfg.Concurrency, cfg.CapacityMax, cfg.CapacityStep)
+	report := newCapacitySearchReport(cfg)
 	fmt.Printf("SLO capacity search: %d to %d workers, step %d; each level requires %d/%d passing run(s)\n", cfg.Concurrency, cfg.CapacityMax, cfg.CapacityStep, cfg.RequiredPasses, cfg.Runs)
 
 	lastPassing := 0
 	firstFailing := 0
 	for _, concurrency := range levels {
-		passed, err := runCapacityLevel(cfg, client, concurrency)
+		level, err := runCapacityLevel(cfg, client, concurrency)
 		if err != nil {
 			return err
 		}
-		if passed < cfg.RequiredPasses {
+		report.Levels = append(report.Levels, level)
+		if level.PassedRuns < cfg.RequiredPasses {
 			firstFailing = concurrency
 			break
 		}
@@ -1057,6 +1059,25 @@ func runCapacitySearch(cfg Config) error {
 	}
 
 	if lastPassing == 0 {
+		report.Status = "no_passing_level"
+		report.FirstFailingConcurrency = firstFailing
+		if firstFailing > 0 {
+			if level := findCapacityLevel(report.Levels, firstFailing); level != nil {
+				report.BottleneckAttribution = level.Attribution
+				report.Evidence = level.Evidence
+			}
+		}
+		path, err := writeCapacitySearchReport(cfg.OutputPrefix, report)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Capacity search summary: %s\n", path)
+		if report.BottleneckAttribution != "" {
+			fmt.Printf("Bottleneck attribution at %d workers: %s\n", firstFailing, report.BottleneckAttribution)
+			for _, evidence := range report.Evidence {
+				fmt.Printf("  - %s\n", evidence)
+			}
+		}
 		return fmt.Errorf("SLO capacity search found no passing level; targets failed at the starting concurrency of %d workers", cfg.Concurrency)
 	}
 	if firstFailing > lastPassing+1 {
@@ -1064,11 +1085,12 @@ func runCapacitySearch(cfg Config) error {
 		lower, upper := lastPassing, firstFailing
 		for upper-lower > 1 {
 			midpoint := lower + (upper-lower)/2
-			passed, err := runCapacityLevel(cfg, client, midpoint)
+			level, err := runCapacityLevel(cfg, client, midpoint)
 			if err != nil {
 				return err
 			}
-			if passed >= cfg.RequiredPasses {
+			report.Levels = append(report.Levels, level)
+			if level.PassedRuns >= cfg.RequiredPasses {
 				lower = midpoint
 			} else {
 				upper = midpoint
@@ -1076,18 +1098,44 @@ func runCapacitySearch(cfg Config) error {
 		}
 		lastPassing, firstFailing = lower, upper
 	}
+	report.HighestPassingConcurrency = lastPassing
+	report.FirstFailingConcurrency = firstFailing
+	report.Status = "passed_through_max"
+	if firstFailing > 0 {
+		report.Status = "capacity_boundary_found"
+		if level := findCapacityLevel(report.Levels, firstFailing); level != nil {
+			report.BottleneckAttribution = level.Attribution
+			report.Evidence = level.Evidence
+		}
+	}
+	path, err := writeCapacitySearchReport(cfg.OutputPrefix, report)
+	if err != nil {
+		return err
+	}
 	fmt.Printf("\nSLO capacity result: highest passing concurrency found is %d workers\n", lastPassing)
 	if firstFailing > 0 {
 		fmt.Printf("At %d workers, fewer than %d/%d runs passed the SLO gates.\n", firstFailing, cfg.RequiredPasses, cfg.Runs)
 	} else {
 		fmt.Printf("All tested levels passed through the configured maximum of %d workers.\n", cfg.CapacityMax)
 	}
+	if report.BottleneckAttribution != "" {
+		fmt.Printf("Bottleneck attribution at %d workers: %s\n", firstFailing, report.BottleneckAttribution)
+		for _, evidence := range report.Evidence {
+			fmt.Printf("  - %s\n", evidence)
+		}
+	}
+	fmt.Printf("Capacity search summary: %s\n", path)
 	return nil
 }
 
-func runCapacityLevel(cfg Config, client *http.Client, concurrency int) (int, error) {
+func runCapacityLevel(cfg Config, client *http.Client, concurrency int) (CapacityLevelResult, error) {
 	fmt.Printf("\nCapacity level: %d workers\n", concurrency)
-	passed := 0
+	level := CapacityLevelResult{
+		Concurrency:    concurrency,
+		Runs:           cfg.Runs,
+		RequiredPasses: cfg.RequiredPasses,
+		Observations:   make([]CapacityRunObservation, 0, cfg.Runs),
+	}
 	for run := 1; run <= cfg.Runs; run++ {
 		runCfg := cfg
 		runCfg.Concurrency = concurrency
@@ -1105,21 +1153,45 @@ func runCapacityLevel(cfg Config, client *http.Client, concurrency int) (int, er
 			warmupCfg.Duration = cfg.WarmupDuration
 			warmupCfg.RampDuration = 0
 			if _, _, _, err := runStressTestOnce(warmupCfg, false, "Capacity warm-up", client, nil); err != nil {
-				return passed, fmt.Errorf("warm-up failed at %d workers: %w", concurrency, err)
+				return level, fmt.Errorf("warm-up failed at %d workers: %w", concurrency, err)
 			}
 		}
 		summary, _, _, err := runStressTestOnce(runCfg, true, fmt.Sprintf("Capacity %d workers", concurrency), client, nil)
 		if err != nil {
-			return passed, err
+			return level, err
+		}
+		observation := CapacityRunObservation{
+			Run:               run,
+			P95Latency:        formatDuration(summary.LatencyStats.P95),
+			ErrorRate:         summary.ErrorRate,
+			RequestsPerSecond: summary.RequestsPerSecond,
+			GeneratorCPU:      summary.GeneratorHealth.AverageCPUPercent,
+			GeneratorCPUPeak:  summary.GeneratorHealth.PeakCPUPercent,
+			GeneratorHeap:     summary.GeneratorHealth.PeakHeapBytes,
+			GeneratorCPUSat:   summary.GeneratorHealth.CPUSaturated,
+			targetSLOFailed:   targetSLOFailed(runCfg, summary),
 		}
 		if thresholdErr := evaluateThresholds(runCfg, summary); thresholdErr != nil {
+			observation.Failure = thresholdErr.Error()
 			fmt.Printf("Capacity level %d: FAIL — %s\n", concurrency, thresholdErr)
 		} else {
-			passed++
+			observation.Passed = true
+			level.PassedRuns++
 			fmt.Printf("Capacity level %d: PASS\n", concurrency)
 		}
+		level.Observations = append(level.Observations, observation)
 	}
-	return passed, nil
+	attributeCapacityLevel(&level)
+	return level, nil
+}
+
+func findCapacityLevel(levels []CapacityLevelResult, concurrency int) *CapacityLevelResult {
+	for i := range levels {
+		if levels[i].Concurrency == concurrency {
+			return &levels[i]
+		}
+	}
+	return nil
 }
 
 func runStressTestOnce(cfg Config, saveReport bool, phase string, client *http.Client, regression *regressionSession) (Summary, *http.Server, string, error) {

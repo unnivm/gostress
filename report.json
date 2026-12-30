@@ -1,8 +1,40 @@
 {
-  "start_time": "2026-10-11 08:31:26",
-  "url": "http://127.0.0.1:8099/",
-  "concurrency": 1000,
-  "duration": "30s",
+  "start_time": "2026-12-30 12:53:21",
+  "url": "http://localhost:8080",
+  "scenario_results": [
+    {
+      "name": "default",
+      "url": "http://localhost:8080",
+      "method": "GET",
+      "weight": 1,
+      "success_status": "200-399",
+      "total_requests": 60064,
+      "success_requests": 60053,
+      "failed_requests": 11,
+      "transport_errors": 11,
+      "http_failures": 0,
+      "success_rate": 99.98168620138519,
+      "error_rate": 0.018313798614810868,
+      "requests_per_second": 3988.2821966292213,
+      "min_latency": "34.708µs",
+      "max_latency": "318.071084ms",
+      "average_latency": "2.267093ms",
+      "p50_latency": "269.209µs",
+      "p95_latency": "19.199834ms",
+      "p99_latency": "34.721625ms",
+      "total_data_mb": 6553.456832885742,
+      "avg_throughput_mb_s": 435.1530902533352,
+      "status_codes": {
+        "200": 60053
+      },
+      "transport_error_types": {
+        "Get \"http://localhost:8080\": dial tcp [::1]:8080: connect: connection refused": 1,
+        "deadline_exceeded": 10
+      }
+    }
+  ],
+  "concurrency": 10,
+  "duration": "15s",
   "method": "GET",
   "payload": "",
   "headers": null,
@@ -13,28 +45,38 @@
     "json"
   ],
   "status_codes": {
-    "200": 30873
+    "200": 60053
   },
   "transport_error_types": {
-    "Get \"http://127.0.0.1:8099/\": dial tcp 127.0.0.1:8099: connect: can't assign requested address": 4111,
-    "deadline_exceeded": 906
+    "Get \"http://localhost:8080\": dial tcp [::1]:8080: connect: connection refused": 1,
+    "deadline_exceeded": 10
   },
-  "total_requests": 35890,
-  "failed_requests": 5017,
-  "transport_errors": 5017,
+  "total_requests": 60064,
+  "failed_requests": 11,
+  "transport_errors": 11,
   "http_failures": 0,
-  "success_requests": 30873,
-  "success_rate": 86.02117581499024,
-  "error_rate": 13.978824185009753,
-  "requests_per_second": 1189.4405731069853,
-  "min_latency": "7.105792ms",
-  "max_latency": "16.596015625s",
-  "average_latency": "557.770673ms",
-  "p50_latency": "180.261ms",
-  "p95_latency": "2.374884667s",
-  "p99_latency": "6.522453167s",
-  "total_data_mb": 1869.8609247207642,
-  "avg_throughput_mb_s": 61.96958623377608,
+  "success_requests": 60053,
+  "success_rate": 99.98168620138519,
+  "error_rate": 0.018313798614810868,
+  "requests_per_second": 3988.2821966292213,
+  "min_latency": "34.708µs",
+  "max_latency": "318.071084ms",
+  "average_latency": "2.267093ms",
+  "p50_latency": "269.209µs",
+  "p95_latency": "19.199834ms",
+  "p99_latency": "34.721625ms",
+  "total_data_mb": 6553.456832885742,
+  "avg_throughput_mb_s": 435.1530902533352,
   "throughput_pct": 0,
-  "actual_duration": "30.173848792s"
+  "actual_duration": "15.060117875s",
+  "generator_health": {
+    "logical_processors": 8,
+    "average_cpu_percent": 98.45975039662247,
+    "peak_cpu_percent": 254.47186496343065,
+    "gc_cpu_percent": 1.0480123829041283,
+    "peak_heap_bytes": 4123664,
+    "peak_goroutines": 280,
+    "cpu_saturated": true,
+    "warning": "generator CPU averaged 98.5% of its Go processor capacity; this run may be load-generator limited"
+  }
 }
